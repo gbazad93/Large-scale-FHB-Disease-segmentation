@@ -1,0 +1,13 @@
+# Packages for train.py, evaluate.py, and predict.py.
+# Verified on Python 3.12 with torch 2.15.0+cpu, torchvision 0.29.2+cpu,
+# numpy 2.5.5, opencv-python-headless 5.1.0.95, and pillow 13.0.0.
+#
+# CPU-only PyTorch is enough for the five sample pairs and is a smaller download:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements.txt
+
+torch>=2.2
+torchvision>=0.17
+numpy>=1.26
+opencv-python-headless>=4.8
+pillow>=10
