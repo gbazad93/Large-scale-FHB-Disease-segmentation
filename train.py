@@ -1,0 +1,189 @@
+"""Train ResNetUNet on paired field images and masks.
+
+The default folders are the five sample pairs in this repository. A few
+epochs on those files exercises the training loop. The loss printed here is
+the training objective on the files in ``--images`` and ``--masks``.
+
+Run from the repository root:
+
+    python train.py
+    python train.py --epochs 1 --size 128 --no-pretrained
+"""
+
+import argparse
+import math
+import random
+
+import numpy as np
+import torch
+from torch import nn
+from torch.utils.data import DataLoader
+
+from Model.model import ResNetUNet
+from utils.dataset import BasicDataset
+from utils.runtime import (
+    ENCODER_WEIGHTS_NAME,
+    REPO_ROOT,
+    HelpFormatter,
+    check_size,
+    imagenet_normalize,
+    require_dir,
+    resolve_device,
+    save_checkpoint,
+)
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description=(
+            "Train ResNetUNet on paired images and masks. "
+            "Defaults point at the five sample pairs shipped in dataset/."
+        ),
+        formatter_class=HelpFormatter,
+    )
+    parser.add_argument(
+        "--images",
+        default=str(REPO_ROOT / "dataset" / "images"),
+        help="Directory of field images.",
+    )
+    parser.add_argument(
+        "--masks",
+        default=str(REPO_ROOT / "dataset" / "annotations"),
+        help="Directory of mask images paired by filename id.",
+    )
+    parser.add_argument(
+        "--mask-suffix",
+        default="_mask",
+        help="Text between the image id and the mask extension.",
+    )
+    parser.add_argument("--epochs", type=int, default=3, help="Training epochs.")
+    parser.add_argument("--batch-size", type=int, default=1)
+    parser.add_argument("--lr", type=float, default=1e-4, help="Adam learning rate.")
+    parser.add_argument(
+        "--size",
+        type=int,
+        default=256,
+        help=(
+            "Square side passed to BasicDataset. "
+            "256 keeps the sample run practical on CPU. "
+            "The dataset class itself still defaults to 1024."
+        ),
+    )
+    parser.add_argument(
+        "--device",
+        default="cpu",
+        help="cpu, cuda, or auto.",
+    )
+    parser.add_argument("--num-workers", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--output",
+        default=str(REPO_ROOT / "checkpoints" / "sample_resnet18_unet.pt"),
+        help="Checkpoint path written at the end of training.",
+    )
+    parser.add_argument(
+        "--pretrained",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help=(
+            "Initialize the ResNet-18 encoder from ImageNet weights "
+            f"({ENCODER_WEIGHTS_NAME}). --no-pretrained uses random encoder weights."
+        ),
+    )
+    return parser.parse_args(argv)
+
+
+def set_seed(seed):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    if args.epochs < 1:
+        raise SystemExit("--epochs must be at least 1")
+    if args.batch_size < 1:
+        raise SystemExit("--batch-size must be at least 1")
+    size = check_size(args.size)
+    require_dir(args.images, "Image")
+    require_dir(args.masks, "Mask")
+    device = resolve_device(args.device)
+    set_seed(args.seed)
+
+    dataset = BasicDataset(
+        imgs_dir=args.images,
+        masks_dir=args.masks,
+        mask_suffix=args.mask_suffix,
+        size=size,
+    )
+    if len(dataset) == 0:
+        raise SystemExit(f"No images found in {args.images}")
+
+    generator = torch.Generator()
+    generator.manual_seed(args.seed)
+    loader = DataLoader(
+        dataset,
+        batch_size=args.batch_size,
+        shuffle=True,
+        num_workers=args.num_workers,
+        generator=generator,
+    )
+
+    n_class = int(dataset[0]["mask"].shape[0])
+    model = ResNetUNet(n_class, pretrained=args.pretrained).to(device)
+    criterion = nn.BCEWithLogitsLoss()
+    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
+
+    print(f"training files: {len(dataset)}")
+    print(
+        f"device: {device}  size: {size}  epochs: {args.epochs}  "
+        f"batch_size: {args.batch_size}  pretrained_encoder: {args.pretrained}"
+    )
+    print(
+        "loss below is the mean training objective on these files for each epoch."
+    )
+
+    model.train()
+    for epoch in range(1, args.epochs + 1):
+        total = 0.0
+        count = 0
+        for batch in loader:
+            images = imagenet_normalize(batch["image"].to(device))
+            masks = batch["mask"].to(device)
+            if masks.ndim != 4 or masks.shape[1] != n_class:
+                raise SystemExit(
+                    f"mask shape {tuple(masks.shape)} does not match n_class={n_class}"
+                )
+            optimizer.zero_grad(set_to_none=True)
+            logits = model(images)
+            if logits.shape[-2:] != images.shape[-2:]:
+                raise SystemExit(
+                    f"model spatial size {tuple(logits.shape)} does not match "
+                    f"input {tuple(images.shape)}"
+                )
+            loss = criterion(logits, masks)
+            loss.backward()
+            optimizer.step()
+            total += float(loss.item()) * images.shape[0]
+            count += images.shape[0]
+        mean_loss = total / count
+        if not math.isfinite(mean_loss):
+            raise SystemExit(f"epoch {epoch} mean loss is not finite ({mean_loss}).")
+        print(f"epoch {epoch}/{args.epochs}  mean_loss {mean_loss:.6f}")
+
+    destination = save_checkpoint(
+        args.output,
+        model,
+        n_class=n_class,
+        image_size=size,
+        epochs_trained=args.epochs,
+        encoder_weights=ENCODER_WEIGHTS_NAME if args.pretrained else None,
+        mask_suffix=args.mask_suffix,
+    )
+    print(f"wrote {destination}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

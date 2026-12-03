@@ -10,10 +10,16 @@ def convrelu(in_channels, out_channels, kernel, padding):
 
 
 class ResNetUNet(nn.Module):
-  def __init__(self, n_class):
+  def __init__(self, n_class, pretrained=True):
     super().__init__()
 
-    self.base_model = torchvision.models.resnet18(pretrained=True)
+    # weights= replaces torchvision's removed pretrained=True argument.
+    # IMAGENET1K_V1 is the checkpoint that argument used to select.
+    if pretrained:
+      weights = torchvision.models.ResNet18_Weights.IMAGENET1K_V1
+    else:
+      weights = None
+    self.base_model = torchvision.models.resnet18(weights=weights)
     self.base_layers = list(self.base_model.children())
 
     self.layer0 = nn.Sequential(*self.base_layers[:3]) # size=(N, 64, x.H/2, x.W/2)
