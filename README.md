@@ -23,3 +23,13 @@ Fusarium head blight (FHB) is a serious disease that affects wheat and barley. S
 The proposed segmentation method in this abstract is a multi-scale attention U-Net. Its goal is to add attention at the U-Net bottleneck so the network can emphasize both channel and spatial dimensions. Channel attention learns a scaling coefficient from the global information of each channel. Spatial attention learns a self-attention map and applies it to the feature space. Dual attention is applied at multiple scales. The project description also names a dual-attention bi-directional Conv-LSTM U-Net as the segmentation baseline. The network in `Model/model.py` is the ResNet18-UNet listed above.
 
 The write-up names 12,000 images from an SDSU wheat field in Volga, SD, covering healthy and diseased plants at different stages of the disease, annotated with advice from plant disease experts. `dataset/README.md` names that same collection. This repository ships the five sample pairs listed above. The write-up also says diseased and healthy areas were separated from the images, that disease stage was read from the segmentation, and that an automatic plant-scanning robot was used when the proposed model was tested. This repository stores no training log, disease-stage score, robot record, checkpoint, or experimental metric for that description.
+
+## Pixel share on a predicted mask
+
+`severity.py` reads the mask PNGs written by `predict.py`. For each file, and for the batch, it prints the share of pixels whose selected channel is greater than 0. `predict.py` writes channel 0 as red, channel 1 as green, and channel 2 as blue. The shipped annotations do not name a diseased color (`utils/dataset.py` remaps gray 21 to green and gray 25 to red and does not assign disease names), so pass `--diseased-channel`. The `0` in the example is only that argument, not a diseased-class label. The batch share pools pixels across files. This number is not a published disease-stage scale.
+
+```
+python train.py --epochs 1 --size 128 --no-pretrained
+python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt
+python severity.py --masks predictions --diseased-channel 0
+```
