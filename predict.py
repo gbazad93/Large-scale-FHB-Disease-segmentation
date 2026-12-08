@@ -2,7 +2,8 @@
 
 The output is a 3-channel image. A channel is 255 where the sigmoid is at
 least ``--threshold`` and 0 otherwise. Channel order matches the 0/1 mask
-from ``utils/dataset.py``. This command does not score the masks.
+from ``utils/dataset.py``. ``severity.py`` reads these PNGs and reports the
+share of pixels on a channel you select.
 
 Run from the repository root:
 
