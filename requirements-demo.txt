@@ -1,0 +1,7 @@
+# Optional UI for streamlit_app.py. The smoke-test workflow does not install this.
+# Install the runtime stack first (CPU wheels are enough):
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements.txt
+#   pip install -r requirements-demo.txt
+
+streamlit>=1.33

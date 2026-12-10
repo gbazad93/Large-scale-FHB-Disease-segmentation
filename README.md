@@ -33,3 +33,29 @@ python train.py --epochs 1 --size 128 --no-pretrained
 python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt
 python severity.py --masks predictions --diseased-channel 0
 ```
+
+## Field demo
+
+`streamlit_app.py` is a local page for one field image. It is a research demo, not a diagnostic tool. It does not report accuracy, Dice, or IoU, and it does not turn the pixel share into a disease stage.
+
+Choose one of the five sample JPGs or upload another image. The page loads a checkpoint written by `train.py`, runs that file through `predict.py` (`read_image_chw`, ImageNet normalization, sigmoid, then 255 where the sigmoid is at least the threshold), and scores the mask with `severity.py`. The number on the page is that pixel share for the channel you select. The shipped annotations do not name a diseased color, so the page does not choose one for you. The overlay blends every positive mask channel onto the field image after the same square resize `predict.py` uses. The share counts only the selected channel, on that mask.
+
+CPU is the default. Public hosting is out of scope. `.streamlit/config.toml` hides the deploy control and turns usage stats off. `requirements-demo.txt` is optional, and the smoke-test workflow does not install it.
+
+Install the runtime stack and the demo extra, train a checkpoint with the existing script, then start the page from the repository root. The command that starts the demo is:
+
+```
+streamlit run streamlit_app.py
+```
+
+Setup, from the repository root:
+
+```
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements.txt
+pip install -r requirements-demo.txt
+python train.py --epochs 1 --size 128 --no-pretrained
+streamlit run streamlit_app.py
+```
+
+A checkpoint produced from the five sample pairs only shows that this path runs. It is not a field-validated model. The loss `train.py` prints is the training objective on those files.

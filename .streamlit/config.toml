@@ -1,0 +1,8 @@
+# Local page only. "viewer" hides the deploy control. Public hosting is out of scope.
+# Usage stats stay off.
+
+[client]
+toolbarMode = "viewer"
+
+[browser]
+gatherUsageStats = false
