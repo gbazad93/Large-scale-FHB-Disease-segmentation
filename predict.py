@@ -3,7 +3,8 @@
 The output is a 3-channel image. A channel is 255 where the sigmoid is at
 least ``--threshold`` and 0 otherwise. Channel order matches the 0/1 mask
 from ``utils/dataset.py``. ``severity.py`` reads these PNGs and reports the
-share of pixels on a channel you select.
+share of pixels on a channel you select. ``predict_rgb_mask`` returns that
+RGB array for one image; the field demo uses it instead of a second model path.
 
 Run from the repository root:
 
@@ -77,6 +78,53 @@ def list_images(directory):
     return paths
 
 
+def model_from_checkpoint(checkpoint, device):
+    """Build ``ResNetUNet`` from a checkpoint dict already loaded by ``train.py``.
+
+    Encoder weights are not downloaded again. ``train.py`` stored the tensors
+    this returns. The module is set to eval.
+    """
+    n_class = int(checkpoint["n_class"])
+    model = ResNetUNet(n_class, pretrained=False).to(device)
+    model.load_state_dict(checkpoint["model_state_dict"])
+    model.eval()
+    return model
+
+
+def load_trained_model(checkpoint_path, device):
+    """Load a ``train.py`` checkpoint and return ``(model, checkpoint)``."""
+    checkpoint = load_checkpoint(checkpoint_path, device)
+    return model_from_checkpoint(checkpoint, device), checkpoint
+
+
+def predict_rgb_mask(model, path, size, device, threshold, n_class):
+    """Return the RGB uint8 mask ``main`` writes for one field image.
+
+    ``path`` is read with ``read_image_chw``, normalized with
+    ``imagenet_normalize``, and thresholded on the sigmoid. Channel 0 is red,
+    channel 1 is green, and channel 2 is blue. A channel is 255 where the
+    sigmoid is at least ``threshold`` and 0 otherwise. ``main`` converts this
+    array to BGR only inside ``cv2.imwrite``. ``severity.score_mask`` expects
+    this RGB layout.
+    """
+    image_path = Path(path)
+    chw = read_image_chw(image_path, size)
+    batch = torch.from_numpy(chw).unsqueeze(0).to(device)
+    with torch.no_grad():
+        logits = model(imagenet_normalize(batch))
+    if logits.shape[1] != n_class or logits.shape[-2:] != (size, size):
+        raise SystemExit(
+            f"unexpected output shape {tuple(logits.shape)} for {image_path.name}"
+        )
+    prediction = (torch.sigmoid(logits)[0] >= threshold).to(dtype=torch.float32)
+    rgb = (prediction.cpu().numpy().transpose(1, 2, 0) * 255.0).astype(np.uint8)
+    if rgb.shape[2] != 3:
+        raise SystemExit(
+            f"expected a 3-channel mask to write, got shape {rgb.shape}"
+        )
+    return rgb
+
+
 def main(argv=None):
     args = parse_args(argv)
     if not 0.0 < args.threshold < 1.0:
@@ -91,35 +139,20 @@ def main(argv=None):
         raise SystemExit(f"No images found in {image_dir}")
 
     n_class = int(checkpoint["n_class"])
-    model = ResNetUNet(n_class, pretrained=False).to(device)
-    model.load_state_dict(checkpoint["model_state_dict"])
-    model.eval()
+    model = model_from_checkpoint(checkpoint, device)
 
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     print(f"images: {len(paths)}  size: {size}  device: {device}")
 
-    with torch.no_grad():
-        for path in paths:
-            chw = read_image_chw(path, size)
-            batch = torch.from_numpy(chw).unsqueeze(0).to(device)
-            logits = model(imagenet_normalize(batch))
-            if logits.shape[1] != n_class or logits.shape[-2:] != (size, size):
-                raise SystemExit(
-                    f"unexpected output shape {tuple(logits.shape)} for {path.name}"
-                )
-            prediction = (torch.sigmoid(logits)[0] >= args.threshold).to(dtype=torch.float32)
-            rgb = (prediction.cpu().numpy().transpose(1, 2, 0) * 255.0).astype(np.uint8)
-            if rgb.shape[2] != 3:
-                raise SystemExit(
-                    f"expected a 3-channel mask to write, got shape {rgb.shape}"
-                )
-            destination = output_dir / f"{path.stem}_pred.png"
-            # cv2.imwrite expects BGR. The array above is RGB, matching the dataset.
-            written = cv2.imwrite(str(destination), cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
-            if not written:
-                raise SystemExit(f"failed to write {destination}")
-            print(f"wrote {destination}")
+    for path in paths:
+        rgb = predict_rgb_mask(model, path, size, device, args.threshold, n_class)
+        destination = output_dir / f"{path.stem}_pred.png"
+        # cv2.imwrite expects BGR. The array above is RGB, matching the dataset.
+        written = cv2.imwrite(str(destination), cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
+        if not written:
+            raise SystemExit(f"failed to write {destination}")
+        print(f"wrote {destination}")
     return 0
 
 
