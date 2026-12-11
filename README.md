@@ -14,6 +14,8 @@ Code and a short sample for Fusarium head blight (FHB) image segmentation.
 - `dataset/images/CP1_4629.JPG` and `dataset/annotations/CP1_4629_mask.png`
 - `dataset/images/CP1_4630.JPG` and `dataset/annotations/CP1_4630_mask.png`
 
+File layout, measured format, and mask pixel values for those pairs are in [`dataset/DATASET_CARD.md`](dataset/DATASET_CARD.md). That card also records that the 12,000-image collection is not in this repository.
+
 The files in this repository are that model, that loader, these five pairs, `dataset/README.md`, this README, and `LICENSE`.
 
 ## Abstract
