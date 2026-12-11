@@ -26,6 +26,18 @@ The proposed segmentation method in this abstract is a multi-scale attention U-N
 
 The write-up names 12,000 images from an SDSU wheat field in Volga, SD, covering healthy and diseased plants at different stages of the disease, annotated with advice from plant disease experts. `dataset/README.md` names that same collection. This repository ships the five sample pairs listed above. The write-up also says diseased and healthy areas were separated from the images, that disease stage was read from the segmentation, and that an automatic plant-scanning robot was used when the proposed model was tested. This repository stores no training log, disease-stage score, robot record, checkpoint, or experimental metric for that description.
 
+## Optional training augmentation
+
+`train.py` does not change images or masks unless you pass `--augment`. The flag is off by default. `predict.py` and `evaluate.py` do not take it.
+
+With `--augment`, each training sample can be flipped horizontally, flipped vertically, and rotated by 0, 90, 180, or 270 degrees. The image and the mask use the same index map. Sampling is nearest-neighbor, so each output pixel is copied from one input pixel. The 0/1 masks from `utils/dataset.py` stay 0/1. Color jitter then changes brightness, contrast, saturation, and hue on the image only.
+
+This repository does not include a measured comparison of the training loss, or of overlap from `evaluate.py`, with and without `--augment`.
+
+```
+python train.py --epochs 1 --size 128 --no-pretrained --augment
+```
+
 ## Pixel share on a predicted mask
 
 `severity.py` reads the mask PNGs written by `predict.py`. For each file, and for the batch, it prints the share of pixels whose selected channel is greater than 0. `predict.py` writes channel 0 as red, channel 1 as green, and channel 2 as blue. The shipped annotations do not name a diseased color (`utils/dataset.py` remaps gray 21 to green and gray 25 to red and does not assign disease names), so pass `--diseased-channel`. The `0` in the example is only that argument, not a diseased-class label. The batch share pools pixels across files. This number is not a published disease-stage scale.
