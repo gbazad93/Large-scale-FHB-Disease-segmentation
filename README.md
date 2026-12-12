@@ -4,7 +4,7 @@ Code and a short sample for Fusarium head blight (FHB) image segmentation.
 
 ## What is in this repository
 
-`Model/model.py` implements `ResNetUNet`: a U-Net with a ResNet18 encoder (`torchvision.models.resnet18`), 1x1 projections, bilinear upsampling, and skip concatenations. The project write-up describes a dual-attention bi-directional Conv-LSTM U-Net. The abstract describes a multi-scale attention U-Net with dual (channel and spatial) attention. `Model/model.py` has no dual-attention block, no Conv-LSTM, and no bidirectional module.
+`Model/model.py` implements `ResNetUNet`: a U-Net whose default encoder is ResNet18 (`torchvision.models.resnet18`), with 1x1 projections, bilinear upsampling, and skip concatenations. `--model resnet34` selects a ResNet34 encoder and the same decoder. The default remains `resnet18`. The project write-up describes a dual-attention bi-directional Conv-LSTM U-Net. The abstract describes a multi-scale attention U-Net with dual (channel and spatial) attention. `Model/model.py` has no dual-attention block, no Conv-LSTM, and no bidirectional module.
 
 `utils/dataset.py` loads image and mask pairs. The `dataset/` folder ships five sample pairs:
 
@@ -22,7 +22,7 @@ The files in this repository are that model, that loader, these five pairs, `dat
 
 Fusarium head blight (FHB) is a serious disease that affects wheat and barley. South Dakota alone suffers $20 million in losses annually from FHB. Early detection of FHB will improve the efficiency, accuracy, and capability of FHB resistance screening in wheat, durum, and barley breeding. Such diseases can be diagnosed automatically or semi-automatically with supervised machine learning and image processing. Several methods have been proposed for plant disease detection. Among these methods, convolutional neural networks (CNNs) are an effective way to identify these diseases from images. Recent work has tried to improve CNN performance. Most of these methods still lack a mechanism that integrates global and local context when extracting patterns from the input images.
 
-The proposed segmentation method in this abstract is a multi-scale attention U-Net. Its goal is to add attention at the U-Net bottleneck so the network can emphasize both channel and spatial dimensions. Channel attention learns a scaling coefficient from the global information of each channel. Spatial attention learns a self-attention map and applies it to the feature space. Dual attention is applied at multiple scales. The project description also names a dual-attention bi-directional Conv-LSTM U-Net as the segmentation baseline. The network in `Model/model.py` is the ResNet18-UNet listed above.
+The proposed segmentation method in this abstract is a multi-scale attention U-Net. Its goal is to add attention at the U-Net bottleneck so the network can emphasize both channel and spatial dimensions. Channel attention learns a scaling coefficient from the global information of each channel. Spatial attention learns a self-attention map and applies it to the feature space. Dual attention is applied at multiple scales. The project description also names a dual-attention bi-directional Conv-LSTM U-Net as the segmentation baseline. The default network in `Model/model.py` is the ResNet18-UNet listed above.
 
 The write-up names 12,000 images from an SDSU wheat field in Volga, SD, covering healthy and diseased plants at different stages of the disease, annotated with advice from plant disease experts. `dataset/README.md` names that same collection. This repository ships the five sample pairs listed above. The write-up also says diseased and healthy areas were separated from the images, that disease stage was read from the segmentation, and that an automatic plant-scanning robot was used when the proposed model was tested. This repository stores no training log, disease-stage score, robot record, checkpoint, or experimental metric for that description.
 
@@ -36,6 +36,22 @@ This repository does not include a measured comparison of the training loss, or 
 
 ```
 python train.py --epochs 1 --size 128 --no-pretrained --augment
+```
+
+## Backbones
+
+`train.py`, `evaluate.py`, and `predict.py` accept `--model`. The names registered in `Model/model.py` are `resnet18` and `resnet34`. The default is `resnet18`, the encoder this repository already used. `resnet34` uses `torchvision.models.resnet34` and the same U-Net decoder: the same 1x1 projections, bilinear upsampling, and skip concatenations. Both encoders are BasicBlock ResNets with stage widths 64, 64, 128, 256, and 512.
+
+`train.py` still defaults to `--pretrained`. That flag fills the selected encoder from its ImageNet-1K checkpoint (`ResNet18_Weights.IMAGENET1K_V1` for `resnet18`, `ResNet34_Weights.IMAGENET1K_V1` for `resnet34`). `--no-pretrained` leaves every weight random and does not download a checkpoint. `evaluate.py` and `predict.py` do not download weights. They build a randomly initialized module and load the checkpoint written by `train.py`.
+
+That checkpoint records the backbone name. A checkpoint written before this field has no name and loads as `resnet18`. If `--model` names a different backbone than the one stored in the checkpoint, the script stops.
+
+This repository does not include a measured comparison of these encoders.
+
+```
+python train.py --model resnet34 --epochs 1 --size 128 --no-pretrained
+python evaluate.py --checkpoint checkpoints/sample_resnet18_unet.pt
+python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt --model resnet18
 ```
 
 ## Pixel share on a predicted mask

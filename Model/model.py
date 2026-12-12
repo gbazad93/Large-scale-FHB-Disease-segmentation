@@ -1,6 +1,85 @@
+"""U-Net with a registered ResNet encoder.
+
+The default backbone is ``resnet18``. ``resnet34`` uses the same decoder.
+``pretrained=False`` leaves the weights random and does not download an
+ImageNet checkpoint.
+"""
+
 import torch.nn as nn
 import torchvision.models
 import torch
+
+DEFAULT_BACKBONE = "resnet18"
+
+# BasicBlock ResNets. Stage widths are 64, 64, 128, 256, 512, so one
+# decoder serves every name in this registry. Referencing a weights enum
+# does not download the checkpoint.
+BACKBONES = {
+  "resnet18": {
+    "builder": torchvision.models.resnet18,
+    "weights": torchvision.models.ResNet18_Weights.IMAGENET1K_V1,
+    "weights_name": "ResNet18_Weights.IMAGENET1K_V1",
+  },
+  "resnet34": {
+    "builder": torchvision.models.resnet34,
+    "weights": torchvision.models.ResNet34_Weights.IMAGENET1K_V1,
+    "weights_name": "ResNet34_Weights.IMAGENET1K_V1",
+  },
+}
+
+
+def backbone_names():
+  return tuple(BACKBONES)
+
+
+def encoder_weights_name(backbone):
+  spec = BACKBONES.get(backbone)
+  if spec is None:
+    raise ValueError(_unknown_backbone(backbone))
+  return spec["weights_name"]
+
+
+def _unknown_backbone(name):
+  known = ", ".join(BACKBONES)
+  return f"unknown model {name!r}. Choose one of: {known}."
+
+
+def resolve_backbone(checkpoint, backbone=None):
+  """Return the registered name for a ``train.py`` checkpoint.
+
+  ``backbone`` is the ``--model`` value. ``None`` uses the name stored in
+  the checkpoint, or ``resnet18`` when the checkpoint does not record one.
+  """
+  if "backbone" in checkpoint:
+    recorded = checkpoint["backbone"]
+    if not isinstance(recorded, str) or recorded not in BACKBONES:
+      raise ValueError(_unknown_backbone(recorded))
+  else:
+    recorded = DEFAULT_BACKBONE
+  chosen = recorded if backbone is None else backbone
+  if not isinstance(chosen, str) or chosen not in BACKBONES:
+    raise ValueError(_unknown_backbone(chosen))
+  if chosen != recorded:
+    if "backbone" not in checkpoint:
+      raise ValueError(
+        "This checkpoint does not record a backbone. "
+        f"Only {DEFAULT_BACKBONE!r} can be loaded, not {chosen!r}."
+      )
+    raise ValueError(f"checkpoint backbone is {recorded!r}, not {chosen!r}.")
+  return chosen
+
+
+def load_resnet_unet(checkpoint, backbone=None):
+  """Randomly initialize ``ResNetUNet`` and load ``checkpoint`` tensors.
+
+  No ImageNet weights are downloaded. ``backbone`` follows
+  ``resolve_backbone``.
+  """
+  name = resolve_backbone(checkpoint, backbone)
+  model = ResNetUNet(int(checkpoint["n_class"]), pretrained=False, backbone=name)
+  model.load_state_dict(checkpoint["model_state_dict"])
+  return model
+
 
 def convrelu(in_channels, out_channels, kernel, padding):
   return nn.Sequential(
@@ -10,16 +89,22 @@ def convrelu(in_channels, out_channels, kernel, padding):
 
 
 class ResNetUNet(nn.Module):
-  def __init__(self, n_class, pretrained=True):
+  def __init__(self, n_class, pretrained=True, backbone=DEFAULT_BACKBONE):
     super().__init__()
 
+    spec = BACKBONES.get(backbone)
+    if spec is None:
+      raise ValueError(_unknown_backbone(backbone))
+    self.backbone_name = backbone
+
     # weights= replaces torchvision's removed pretrained=True argument.
-    # IMAGENET1K_V1 is the checkpoint that argument used to select.
+    # None leaves the encoder randomly initialized and does not download.
+    # IMAGENET1K_V1 is the checkpoint pretrained=True selects for that encoder.
     if pretrained:
-      weights = torchvision.models.ResNet18_Weights.IMAGENET1K_V1
+      weights = spec["weights"]
     else:
       weights = None
-    self.base_model = torchvision.models.resnet18(weights=weights)
+    self.base_model = spec["builder"](weights=weights)
     self.base_layers = list(self.base_model.children())
 
     self.layer0 = nn.Sequential(*self.base_layers[:3]) # size=(N, 64, x.H/2, x.W/2)
@@ -84,5 +169,3 @@ class ResNetUNet(nn.Module):
     out = self.conv_last(x)
 
     return out
-    
-    

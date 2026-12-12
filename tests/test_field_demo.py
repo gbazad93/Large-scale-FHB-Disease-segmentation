@@ -257,6 +257,8 @@ def test_checkpoint_from_train_script_runs_on_one_sample(tmp_path):
     assert code == 0
     assert checkpoint.is_file()
     loaded = field_demo.load_model(checkpoint, device_name="cpu")
+    assert loaded["checkpoint"].get("backbone") == "resnet18"
+    assert loaded["model"].backbone_name == "resnet18"
     result = field_demo.analyze(
         loaded,
         IMAGES / "CP1_4626.JPG",
