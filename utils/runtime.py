@@ -37,7 +37,7 @@ def check_size(size):
     if size <= 0 or size % 32 != 0:
         raise SystemExit(
             "--size must be a positive multiple of 32 "
-            "(the ResNet-18 encoder downsamples by 32)."
+            "(the ResNet encoder downsamples by 32)."
         )
     return size
 

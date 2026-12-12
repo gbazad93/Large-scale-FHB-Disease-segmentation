@@ -9,6 +9,7 @@ RGB array for one image; the field demo uses it instead of a second model path.
 Run from the repository root:
 
     python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt
+    python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt --model resnet18
 """
 
 import argparse
@@ -18,7 +19,7 @@ import cv2
 import numpy as np
 import torch
 
-from Model.model import ResNetUNet
+from Model.model import backbone_names, load_resnet_unet
 from utils.dataset import read_image_chw
 from utils.runtime import (
     REPO_ROOT,
@@ -42,6 +43,15 @@ def parse_args(argv=None):
         formatter_class=HelpFormatter,
     )
     parser.add_argument("--checkpoint", required=True, help="Path from train.py --output.")
+    parser.add_argument(
+        "--model",
+        default=None,
+        choices=backbone_names(),
+        help=(
+            "Encoder name. Omit to use the backbone stored in the checkpoint, "
+            "or resnet18 when the checkpoint does not record one."
+        ),
+    )
     parser.add_argument(
         "--images",
         default=str(REPO_ROOT / "dataset" / "images"),
@@ -78,15 +88,19 @@ def list_images(directory):
     return paths
 
 
-def model_from_checkpoint(checkpoint, device):
+def model_from_checkpoint(checkpoint, device, backbone=None):
     """Build ``ResNetUNet`` from a checkpoint dict already loaded by ``train.py``.
 
-    Encoder weights are not downloaded again. ``train.py`` stored the tensors
-    this returns. The module is set to eval.
+    The module is randomly initialized, then the stored tensors are loaded.
+    No ImageNet weights are downloaded. ``backbone`` is the ``--model`` value.
+    Omit it to use the name stored in the checkpoint, or resnet18 when the
+    checkpoint does not record one. The module is set to eval.
     """
-    n_class = int(checkpoint["n_class"])
-    model = ResNetUNet(n_class, pretrained=False).to(device)
-    model.load_state_dict(checkpoint["model_state_dict"])
+    try:
+        model = load_resnet_unet(checkpoint, backbone=backbone)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    model.to(device)
     model.eval()
     return model
 
@@ -139,11 +153,14 @@ def main(argv=None):
         raise SystemExit(f"No images found in {image_dir}")
 
     n_class = int(checkpoint["n_class"])
-    model = model_from_checkpoint(checkpoint, device)
+    model = model_from_checkpoint(checkpoint, device, backbone=args.model)
 
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    print(f"images: {len(paths)}  size: {size}  device: {device}")
+    print(
+        f"images: {len(paths)}  size: {size}  device: {device}  "
+        f"model: {model.backbone_name}"
+    )
 
     for path in paths:
         rgb = predict_rgb_mask(model, path, size, device, args.threshold, n_class)
