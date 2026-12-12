@@ -4,10 +4,15 @@ The default folders are the five sample pairs in this repository. A few
 epochs on those files exercises the training loop. The loss printed here is
 the training objective on the files in ``--images`` and ``--masks``.
 
+``--augment`` is off unless you pass it. It applies flips, 90-degree
+rotations, and color jitter while training. The geometric map is shared by
+the image and the mask. Color jitter changes the image only.
+
 Run from the repository root:
 
     python train.py
     python train.py --epochs 1 --size 128 --no-pretrained
+    python train.py --epochs 1 --size 128 --no-pretrained --augment
 """
 
 import argparse
@@ -20,6 +25,7 @@ from torch import nn
 from torch.utils.data import DataLoader
 
 from Model.model import ResNetUNet
+from utils.augment import augment_batch
 from utils.dataset import BasicDataset
 from utils.runtime import (
     ENCODER_WEIGHTS_NAME,
@@ -77,6 +83,15 @@ def parse_args(argv=None):
     parser.add_argument("--num-workers", type=int, default=0)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
+        "--augment",
+        action="store_true",
+        help=(
+            "Apply training-time flips, 90-degree rotations, and color jitter. "
+            "Off by default. Flips and rotations use one nearest-neighbor map "
+            "on the image and the mask. Color jitter changes the image only."
+        ),
+    )
+    parser.add_argument(
         "--output",
         default=str(REPO_ROOT / "checkpoints" / "sample_resnet18_unet.pt"),
         help="Checkpoint path written at the end of training.",
@@ -99,6 +114,17 @@ def set_seed(seed):
     torch.manual_seed(seed)
 
 
+def maybe_augment(images, masks, enabled, generator):
+    """Return the batch unchanged when ``enabled`` is false.
+
+    When ``enabled`` is true, each item is flipped, rotated, and color-jittered
+    with ``generator``. The image and the mask share the geometric map.
+    """
+    if not enabled:
+        return images, masks
+    return augment_batch(images, masks, generator)
+
+
 def main(argv=None):
     args = parse_args(argv)
     if args.epochs < 1:
@@ -110,6 +136,10 @@ def main(argv=None):
     require_dir(args.masks, "Mask")
     device = resolve_device(args.device)
     set_seed(args.seed)
+    aug_generator = None
+    if args.augment:
+        aug_generator = torch.Generator()
+        aug_generator.manual_seed(args.seed)
 
     dataset = BasicDataset(
         imgs_dir=args.images,
@@ -140,17 +170,31 @@ def main(argv=None):
         f"device: {device}  size: {size}  epochs: {args.epochs}  "
         f"batch_size: {args.batch_size}  pretrained_encoder: {args.pretrained}"
     )
-    print(
-        "loss below is the mean training objective on these files for each epoch."
-    )
+    if args.augment:
+        print(
+            "augment: flips, 90-degree rotations, and color jitter "
+            "(one nearest-neighbor map for the image and the mask; "
+            "color jitter is image-only)."
+        )
+        print(
+            "loss below is the mean training objective on augmented views "
+            "of these files for each epoch."
+        )
+    else:
+        print(
+            "loss below is the mean training objective on these files for each epoch."
+        )
 
     model.train()
     for epoch in range(1, args.epochs + 1):
         total = 0.0
         count = 0
         for batch in loader:
-            images = imagenet_normalize(batch["image"].to(device))
-            masks = batch["mask"].to(device)
+            images, masks = maybe_augment(
+                batch["image"], batch["mask"], args.augment, aug_generator
+            )
+            images = imagenet_normalize(images.to(device))
+            masks = masks.to(device)
             if masks.ndim != 4 or masks.shape[1] != n_class:
                 raise SystemExit(
                     f"mask shape {tuple(masks.shape)} does not match n_class={n_class}"
