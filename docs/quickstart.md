@@ -1,0 +1,131 @@
+# Quickstart
+
+Run these commands from the repository root. They use the five image and mask pairs in `dataset/`. File layout for those pairs is in [`dataset/DATASET_CARD.md`](../dataset/DATASET_CARD.md). That card also records that the larger collection named in the write-up is not in this repository.
+
+A checkpoint trained on these five pairs only shows that the scripts run. The loss `train.py` prints is the training objective on the files it was given. This guide names the files those commands write and the fields they print, and it leaves the numeric loss, overlap, and pixel share from a run unquoted.
+
+`checkpoints/` and `predictions/` are created by the commands below. Both directories are listed in `.gitignore`.
+
+## 1. Install
+
+The smoke-test workflow uses Python 3.12. CPU wheels are enough for these five pairs:
+
+```
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements.txt
+pip install -r requirements-demo.txt
+```
+
+`requirements.txt` is the runtime stack for `train.py`, `evaluate.py`, `predict.py`, and `severity.py`. `requirements-demo.txt` is the Streamlit page. The smoke-test workflow does not install it.
+
+## 2. Train
+
+```
+python train.py --epochs 1 --size 128 --no-pretrained
+```
+
+`train.py` reads `dataset/images` and `dataset/annotations`. The sample masks use the default `--mask-suffix` `_mask`. `--size` is the square side passed to the dataset loader. It must be a positive multiple of 32. The script default is 256. `--epochs` defaults to 3. This command asks for one epoch at side 128.
+
+`--model` defaults to `resnet18`. `--no-pretrained` leaves every weight random and does not download an encoder checkpoint. `--device` defaults to `cpu`.
+
+The command prints the training file count, then device, size, epochs, batch size, model name, and whether the encoder was pretrained. It prints one `mean_loss` line per epoch. That value is the mean `BCEWithLogitsLoss` on these files for that epoch. It then prints the checkpoint path it wrote.
+
+The file written is `checkpoints/sample_resnet18_unet.pt` (the default `--output`). `evaluate.py`, `predict.py`, and the demo load that file.
+
+## 3. Evaluate
+
+```
+python evaluate.py --checkpoint checkpoints/sample_resnet18_unet.pt
+```
+
+This compares the checkpoint with the paired masks in the default image and mask folders. It prints to the terminal and does not write a file. The printout is a scope line, the file count, the square size, the threshold, the backbone name, `pixel_agreement`, and one line per channel with `mask_pixels`, `predicted_pixels`, `dice`, and `iou`. Those figures describe this run. Omit `--model` to use the backbone name stored in the checkpoint.
+
+## 4. Predict
+
+```
+python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt
+```
+
+This writes one PNG per field image into `predictions/` (the default `--output-dir`). On the five sample photographs the files are:
+
+- `predictions/CP1_4626_pred.png`
+- `predictions/CP1_4627_pred.png`
+- `predictions/CP1_4628_pred.png`
+- `predictions/CP1_4629_pred.png`
+- `predictions/CP1_4630_pred.png`
+
+Each PNG has three channels at the square size stored in the checkpoint. Channel 0 is red, channel 1 is green, and channel 2 is blue. A channel is 255 where the sigmoid is at least `--threshold` (default 0.5) and 0 otherwise. The command prints each path it writes. It loads the checkpoint tensors and does not download encoder weights.
+
+## 5. Score severity
+
+```
+python severity.py --masks predictions --diseased-channel 0
+```
+
+`severity.py` reads the mask PNGs from `--masks`. `--diseased-channel` is required. `0` is red, `1` is green, and `2` is blue. The `0` above is that channel index. The shipped annotations do not name a diseased color: `utils/dataset.py` remaps gray 21 to green and gray 25 to red and does not assign disease names.
+
+For each PNG, and for the batch, the command prints the share of pixels whose selected channel is greater than 0. The batch share is diseased pixels divided by pixels across the files, not the mean of the per-image shares. The share is computed on the mask as written. It is not a published disease-stage scale. The command prints that report and does not write a file.
+
+Mask values must be 0 or 255, which is what `predict.py` writes. The raw annotation PNGs are not a valid `--masks` input for this script.
+
+## 6. Streamlit demo
+
+```
+streamlit run streamlit_app.py
+```
+
+The page is a local research demo for one field image. It is not a diagnostic tool. It does not report accuracy, Dice, or IoU, and it does not turn the pixel share into a disease stage.
+
+Choose one of the five sample JPGs or upload another image. The sidebar checkpoint defaults to `checkpoints/sample_resnet18_unet.pt`. The page runs that file through the `predict.py` path and scores the mask with `severity.py`. The number on the page is the pixel share for the channel you select. The page does not choose a diseased color for you. The overlay blends every positive mask channel onto the field image after the same square resize `predict.py` uses. The share counts only the selected channel.
+
+CPU is the default device in the sidebar. `.streamlit/config.toml` hides the deploy control and turns usage stats off. Public hosting is out of scope. The page can download the mask PNG for the image you ran. That download is the browser saving the file. The command itself does not write a directory of predictions.
+
+## `--model`
+
+`train.py`, `evaluate.py`, and `predict.py` accept `--model`. The names registered in `Model/model.py` are `resnet18` and `resnet34`. `resnet18` is the default encoder. `resnet34` uses `torchvision.models.resnet34` and the same U-Net decoder. Both are BasicBlock ResNets with stage widths 64, 64, 128, 256, and 512.
+
+`train.py` still defaults to `--pretrained`. That flag fills the selected encoder from its ImageNet-1K checkpoint (`ResNet18_Weights.IMAGENET1K_V1` for `resnet18`, `ResNet34_Weights.IMAGENET1K_V1` for `resnet34`). The checkpoint records the backbone name. `evaluate.py` and `predict.py` build a randomly initialized module and load the tensors from the checkpoint. If `--model` names a different backbone than the one stored in the checkpoint, the script stops. A checkpoint written before this field has no name and loads as `resnet18`.
+
+The default `--output` path is `checkpoints/sample_resnet18_unet.pt` for every `--model` value. Pass `--output` when you want a second file.
+
+```
+python train.py --model resnet34 --epochs 1 --size 128 --no-pretrained --output checkpoints/sample_resnet34_unet.pt
+```
+
+```
+python evaluate.py --checkpoint checkpoints/sample_resnet18_unet.pt --model resnet18
+```
+
+```
+python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt --model resnet18
+```
+
+This repository does not include a measured comparison of these encoders.
+
+## `--augment`
+
+`--augment` is a `train.py` flag. It is off unless you pass it. `evaluate.py` and `predict.py` do not take it.
+
+With `--augment`, each training sample can be flipped horizontally, flipped vertically, and rotated by 0, 90, 180, or 270 degrees. The image and the mask use the same nearest-neighbor index map, so each output pixel is copied from one input pixel and the 0/1 masks stay 0/1. Color jitter then changes brightness, contrast, saturation, and hue on the image only.
+
+```
+python train.py --epochs 1 --size 128 --no-pretrained --augment
+```
+
+The checkpoint path is still the default `--output`. The `mean_loss` lines are the training objective on augmented views of these files. This repository does not include a measured comparison of that loss, or of overlap from `evaluate.py`, with and without `--augment`.
+
+## Troubleshooting
+
+### CPU only
+
+`--device` on `train.py`, `evaluate.py`, and `predict.py` accepts `cpu`, `cuda`, or `auto`. The default is `cpu`. `auto` uses CUDA when `torch.cuda.is_available()` is true, and CPU otherwise. The install step above uses the CPU wheels from `https://download.pytorch.org/whl/cpu`.
+
+The Streamlit sidebar lists the same three device names and starts on `cpu`. Choosing `cuda` when this machine has no CUDA device raises `CUDA was requested but this machine has no CUDA device. Use cpu.`
+
+### Offline weights and `--no-pretrained`
+
+`--pretrained` is the `train.py` default. It asks torchvision to load the ImageNet-1K checkpoint named in the registry for the selected `--model`. That load downloads the file when torchvision does not already have it, so it needs network access.
+
+`--no-pretrained` sets those weights to none. Training starts from random weights and does not download an encoder checkpoint. The sample command in step 2 uses this flag.
+
+`evaluate.py` and `predict.py` do not download encoder weights. They load `checkpoints/sample_resnet18_unet.pt` (or the `--checkpoint` path you pass). An offline machine can run those two commands, `severity.py`, and the demo from a checkpoint that is already on disk. Training on a machine that cannot download weights needs `--no-pretrained`.
