@@ -12,6 +12,7 @@ Run from the repository root:
 
     python train.py
     python train.py --epochs 1 --size 128 --no-pretrained
+    python train.py --model resnet34 --epochs 1 --size 128 --no-pretrained
     python train.py --epochs 1 --size 128 --no-pretrained --augment
 """
 
@@ -24,7 +25,12 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader
 
-from Model.model import ResNetUNet
+from Model.model import (
+    DEFAULT_BACKBONE,
+    ResNetUNet,
+    backbone_names,
+    encoder_weights_name,
+)
 from utils.augment import augment_batch
 from utils.dataset import BasicDataset
 from utils.runtime import (
@@ -97,12 +103,22 @@ def parse_args(argv=None):
         help="Checkpoint path written at the end of training.",
     )
     parser.add_argument(
+        "--model",
+        default=DEFAULT_BACKBONE,
+        choices=backbone_names(),
+        help=(
+            "Encoder from the registry in Model/model.py. "
+            "resnet18 keeps the current network."
+        ),
+    )
+    parser.add_argument(
         "--pretrained",
         action=argparse.BooleanOptionalAction,
         default=True,
         help=(
-            "Initialize the ResNet-18 encoder from ImageNet weights "
-            f"({ENCODER_WEIGHTS_NAME}). --no-pretrained uses random encoder weights."
+            "Initialize the selected encoder from its ImageNet-1K weights. "
+            f"The default {DEFAULT_BACKBONE} encoder uses {ENCODER_WEIGHTS_NAME}. "
+            "--no-pretrained leaves every weight random."
         ),
     )
     return parser.parse_args(argv)
@@ -161,14 +177,17 @@ def main(argv=None):
     )
 
     n_class = int(dataset[0]["mask"].shape[0])
-    model = ResNetUNet(n_class, pretrained=args.pretrained).to(device)
+    model = ResNetUNet(
+        n_class, pretrained=args.pretrained, backbone=args.model
+    ).to(device)
     criterion = nn.BCEWithLogitsLoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
 
     print(f"training files: {len(dataset)}")
     print(
         f"device: {device}  size: {size}  epochs: {args.epochs}  "
-        f"batch_size: {args.batch_size}  pretrained_encoder: {args.pretrained}"
+        f"batch_size: {args.batch_size}  model: {args.model}  "
+        f"pretrained_encoder: {args.pretrained}"
     )
     if args.augment:
         print(
@@ -222,7 +241,8 @@ def main(argv=None):
         n_class=n_class,
         image_size=size,
         epochs_trained=args.epochs,
-        encoder_weights=ENCODER_WEIGHTS_NAME if args.pretrained else None,
+        encoder_weights=encoder_weights_name(args.model) if args.pretrained else None,
+        backbone=args.model,
         mask_suffix=args.mask_suffix,
     )
     print(f"wrote {destination}")

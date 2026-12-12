@@ -6,6 +6,7 @@ The printout describes that comparison on this run.
 Run from the repository root:
 
     python evaluate.py --checkpoint checkpoints/sample_resnet18_unet.pt
+    python evaluate.py --checkpoint checkpoints/sample_resnet18_unet.pt --model resnet18
 """
 
 import argparse
@@ -13,7 +14,7 @@ import argparse
 import torch
 from torch.utils.data import DataLoader
 
-from Model.model import ResNetUNet
+from Model.model import backbone_names, load_resnet_unet
 from utils.dataset import BasicDataset
 from utils.runtime import (
     REPO_ROOT,
@@ -35,6 +36,15 @@ def parse_args(argv=None):
         formatter_class=HelpFormatter,
     )
     parser.add_argument("--checkpoint", required=True, help="Path from train.py --output.")
+    parser.add_argument(
+        "--model",
+        default=None,
+        choices=backbone_names(),
+        help=(
+            "Encoder name. Omit to use the backbone stored in the checkpoint, "
+            "or resnet18 when the checkpoint does not record one."
+        ),
+    )
     parser.add_argument(
         "--images",
         default=str(REPO_ROOT / "dataset" / "images"),
@@ -101,8 +111,10 @@ def main(argv=None):
     )
 
     n_class = int(checkpoint["n_class"])
-    model = ResNetUNet(n_class, pretrained=False).to(device)
-    model.load_state_dict(checkpoint["model_state_dict"])
+    try:
+        model = load_resnet_unet(checkpoint, backbone=args.model).to(device)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     model.eval()
 
     true_positive = torch.zeros(n_class, dtype=torch.float64)
@@ -144,7 +156,10 @@ def main(argv=None):
     print(
         "Scope: overlap between this checkpoint and the masks in the given folders, on this run."
     )
-    print(f"files: {files}  size: {size}  threshold: {args.threshold}")
+    print(
+        f"files: {files}  size: {size}  threshold: {args.threshold}  "
+        f"model: {model.backbone_name}"
+    )
     print(f"pixel_agreement: {ratio_text(agreed, total_pixels)}")
     for channel in range(n_class):
         tp = float(true_positive[channel])
