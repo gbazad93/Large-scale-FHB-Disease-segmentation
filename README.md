@@ -4,6 +4,8 @@ Code and a short sample for Fusarium head blight (FHB) image segmentation.
 
 The command sequence from a fresh clone through train, evaluate, predict, severity, and the local demo is in [`docs/quickstart.md`](docs/quickstart.md).
 
+How to set up for a change, run the tests, and what a change may claim is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
 ## What is in this repository
 
 `Model/model.py` implements `ResNetUNet`: a U-Net whose default encoder is ResNet18 (`torchvision.models.resnet18`), with 1x1 projections, bilinear upsampling, and skip concatenations. `--model resnet34` selects a ResNet34 encoder and the same decoder. The default remains `resnet18`. The project write-up describes a dual-attention bi-directional Conv-LSTM U-Net. The abstract describes a multi-scale attention U-Net with dual (channel and spatial) attention. `Model/model.py` has no dual-attention block, no Conv-LSTM, and no bidirectional module.
