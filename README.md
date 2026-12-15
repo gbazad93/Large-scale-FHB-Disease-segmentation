@@ -6,6 +6,8 @@ The command sequence from a fresh clone through train, evaluate, predict, severi
 
 How to set up for a change, run the tests, and what a change may claim is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
+Shipped milestones M1–M10, and the open TODO for dataset access, contact, and license, are in [`ROADMAP.md`](ROADMAP.md).
+
 ## What is in this repository
 
 `Model/model.py` implements `ResNetUNet`: a U-Net whose default encoder is ResNet18 (`torchvision.models.resnet18`), with 1x1 projections, bilinear upsampling, and skip concatenations. `--model resnet34` selects a ResNet34 encoder and the same decoder. The default remains `resnet18`. The project write-up describes a dual-attention bi-directional Conv-LSTM U-Net. The abstract describes a multi-scale attention U-Net with dual (channel and spatial) attention. `Model/model.py` has no dual-attention block, no Conv-LSTM, and no bidirectional module.
