@@ -1,0 +1,78 @@
+# Roadmap
+
+Milestones M1–M10 are in this repository. Each entry links the milestone to the GitHub issue that named it. The text restates files and limits this tree already documents. It does not add a loss, an overlap score, a pixel share, an image count, a contact, or a license.
+
+## Shipped
+
+### M1. Runnable train, eval, and inference on the sample pairs
+
+[#1](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/1) — [M1] Runnable train, eval, and inference on the sample pairs
+
+`requirements.txt`, `train.py`, `evaluate.py`, and `predict.py` are the CPU path for the five sample pairs under `dataset/images` and `dataset/annotations`. [`docs/quickstart.md`](docs/quickstart.md) lists the install and those commands. A checkpoint trained on these five pairs shows that the path runs. The loss `train.py` prints is the training objective on the files it was given.
+
+### M2. Honest README: model gap and the "a a" typo
+
+[#2](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/2) — [M2] Honest README: model gap and the "a a" typo
+
+[`README.md`](README.md) states that the project write-up describes a dual-attention bi-directional Conv-LSTM U-Net, and that the abstract describes a multi-scale attention U-Net with dual (channel and spatial) attention. It states that `Model/model.py` is a ResNet18-UNet with 1x1 projections, bilinear upsampling, and skip concatenations, and that this file has no dual-attention block, no Conv-LSTM, and no bidirectional module. The README lists the five sample pairs shipped here. It records that the write-up names a 12,000-image collection, and that this repository stores no training log, disease-stage score, robot record, checkpoint, or experimental metric for that description.
+
+### M3. Pytest smoke tests and GitHub Actions CI
+
+[#3](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/3) — [M3] Pytest smoke tests and GitHub Actions CI
+
+[`CONTRIBUTING.md`](CONTRIBUTING.md) records that [`.github/workflows/smoke.yml`](.github/workflows/smoke.yml) uses Python 3.12, installs the CPU stack plus `requirements-dev.txt`, and runs `python -m pytest`. A passing run means the tests in `tests/` finished. It is not a measured accuracy, Dice, or IoU.
+
+### M4. Disease-severity scoring from predicted masks
+
+[#4](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/4) — [M4] Disease-severity scoring from predicted masks
+
+`severity.py` reads the mask PNGs written by `predict.py`. For each file, and for the batch, it prints the share of pixels whose selected channel is greater than 0. `--diseased-channel` is required because the shipped annotations do not name a diseased color. [`README.md`](README.md) states that this number is not a published disease-stage scale. The same definition is in [`docs/quickstart.md`](docs/quickstart.md).
+
+### M5. Dataset card for the shipped samples and the 12k SDSU set
+
+[#5](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/5) — [M5] Dataset card for the shipped samples and the 12k SDSU set
+
+[`dataset/DATASET_CARD.md`](dataset/DATASET_CARD.md) records the five pairs, their file layout, the measured JPEG and PNG format, and the mask pixel values. It states that the 12,000-image collection described in [`dataset/README.md`](dataset/README.md) is not in this repository. Contact, request, license, and data-use lines on that card are blank. See [Open next steps](#open-next-steps).
+
+### M6. Small Streamlit or FastAPI demo for field techs
+
+[#6](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/6) — [M6] Small Streamlit or FastAPI demo for field techs
+
+`streamlit_app.py` is a local page for one field image. The command that starts it is `streamlit run streamlit_app.py`. The page loads a checkpoint written by `train.py`, runs that file through the `predict.py` path, and scores the mask with `severity.py`. [`README.md`](README.md) calls it a research demo, not a diagnostic tool, and states that it does not report accuracy, Dice, or IoU, and that it does not turn the pixel share into a disease stage. Public hosting is out of scope. `requirements-demo.txt` is optional, and the smoke-test workflow does not install it.
+
+### M7. Optional training-time augmentation (flips, rotations, color jitter)
+
+[#13](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/13) — [M7] Optional training-time augmentation (flips, rotations, color jitter)
+
+`--augment` on `train.py` is off unless you pass it. With the flag, each training sample can be flipped horizontally, flipped vertically, and rotated by 0, 90, 180, or 270 degrees. The image and the mask use the same nearest-neighbor index map. Color jitter then changes brightness, contrast, saturation, and hue on the image only. `predict.py` and `evaluate.py` do not take the flag. [`README.md`](README.md) states that this repository does not include a measured comparison of the training loss, or of overlap from `evaluate.py`, with and without `--augment`.
+
+### M8. Selectable backbone via a small model registry
+
+[#15](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/15) — [M8] Selectable backbone via a small model registry
+
+`train.py`, `evaluate.py`, and `predict.py` accept `--model`. The names registered in `Model/model.py` are `resnet18` and `resnet34`. The default is `resnet18`. [`README.md`](README.md) states that this repository does not include a measured comparison of these encoders.
+
+### M9. Quickstart docs for the full train-to-demo workflow
+
+[#17](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/17) — [M9] Quickstart docs for the full train-to-demo workflow
+
+[`docs/quickstart.md`](docs/quickstart.md) is the command sequence from a fresh clone through train, evaluate, predict, severity, and the local demo on the five sample pairs. It documents `--model`, `--augment`, severity scoring, and troubleshooting for a CPU-only install and `--no-pretrained`. It names the fields those commands print and leaves the numeric loss, overlap, and pixel share from a run unquoted. [`README.md`](README.md) links that guide.
+
+### M10. CONTRIBUTING.md: dev setup, running tests, and honest-reporting rules
+
+[#19](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/19) — [M10] CONTRIBUTING.md: dev setup, running tests, and honest-reporting rules
+
+[`CONTRIBUTING.md`](CONTRIBUTING.md) covers the CPU development install, `python -m pytest`, one change per pull request, and the rule against invented results, metrics, or dataset claims. It points at the dataset-card blanks and says to leave them blank. [`README.md`](README.md) links that guide.
+
+## Open next steps
+
+### Dataset access, contact, and license
+
+Bobby fills the blanks in [`dataset/DATASET_CARD.md`](dataset/DATASET_CARD.md), under "Requesting the full set" and "TODO for the repository owner":
+
+- [ ] Who to contact, and the contact method to publish
+- [ ] Request form or request URL, if there is one
+- [ ] License for the photographs and the annotation masks
+- [ ] Data-use agreement, if one is required
+
+The card states that no file in this repository gives a contact address, request form, download URL, or data-use agreement for the 12,000-image collection. [`CONTRIBUTING.md`](CONTRIBUTING.md) tells contributors to leave those blanks empty. The root [`LICENSE`](LICENSE) is the MIT License, copyright (c) 2026 Bobby Azad, for the software and associated documentation files. The dataset card records that this text does not say the grant covers the photographs or the annotation masks.
