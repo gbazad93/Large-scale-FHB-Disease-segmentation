@@ -56,6 +56,22 @@ This writes one PNG per field image into `predictions/` (the default `--output-d
 
 Each PNG has three channels at the square size stored in the checkpoint. Channel 0 is red, channel 1 is green, and channel 2 is blue. A channel is 255 where the sigmoid is at least `--threshold` (default 0.5) and 0 otherwise. The command prints each path it writes. It loads the checkpoint tensors and does not download encoder weights.
 
+`--overlay-dir` is optional. Omit it and this command writes only the mask PNGs above.
+
+```
+python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt --overlay-dir predictions/overlays
+```
+
+With `--overlay-dir`, the command also writes one PNG per field image into that directory. The file name is the image stem plus `_overlay.png`. On the five sample photographs the files are:
+
+- `predictions/overlays/CP1_4626_overlay.png`
+- `predictions/overlays/CP1_4627_overlay.png`
+- `predictions/overlays/CP1_4628_overlay.png`
+- `predictions/overlays/CP1_4629_overlay.png`
+- `predictions/overlays/CP1_4630_overlay.png`
+
+Each overlay is the predicted mask drawn on the field image at the square size this command ran. The mask comes from the same `predict_rgb_mask` path as the mask PNG. Channel 0 is red, channel 1 is green, and channel 2 is blue. The blend uses a fixed opacity of 0.45, so the photo stays visible. A pixel is tinted only where a predicted mask channel is positive. The overlay does not label a channel as diseased. The mask PNGs in `predictions/` are still written, and they are the same files as a run without the flag.
+
 ## 5. Score severity
 
 ```

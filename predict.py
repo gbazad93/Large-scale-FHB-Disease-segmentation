@@ -6,10 +6,17 @@ from ``utils/dataset.py``. ``severity.py`` reads these PNGs and reports the
 share of pixels on a channel you select. ``predict_rgb_mask`` returns that
 RGB array for one image; the field demo uses it instead of a second model path.
 
+``--overlay-dir`` also writes ``<stem>_overlay.png``. That PNG draws this
+same mask on the field image at the square size the command ran. The blend
+opacity is fixed at ``OVERLAY_OPACITY``. A pixel is tinted only where a
+predicted mask channel is positive. The overlay does not label a channel
+as diseased. Omit the flag and the command writes mask PNGs only.
+
 Run from the repository root:
 
     python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt
     python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt --model resnet18
+    python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt --overlay-dir predictions/overlays
 """
 
 import argparse
@@ -33,12 +40,18 @@ from utils.runtime import (
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
+# Fixed overlay opacity. This share of the mask color is mixed into a
+# positive pixel, and the field photo keeps the rest, so the picture stays
+# visible. predict.py does not take an opacity flag.
+OVERLAY_OPACITY = 0.45
+
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description=(
             "Run a train.py checkpoint on field images and write mask PNGs. "
-            "The default image folder is the five sample JPGs."
+            "The default image folder is the five sample JPGs. "
+            "--overlay-dir also writes one overlay PNG per image."
         ),
         formatter_class=HelpFormatter,
     )
@@ -74,6 +87,18 @@ def parse_args(argv=None):
         type=float,
         default=0.5,
         help="Sigmoid cutoff that turns a channel into a positive pixel.",
+    )
+    parser.add_argument(
+        "--overlay-dir",
+        default=None,
+        help=(
+            "Also write one overlay PNG per image, named <stem>_overlay.png, "
+            "in this directory. The predicted mask is drawn on the field image "
+            "at the square size this command uses. Channel 0 is red, channel 1 "
+            "is green, and channel 2 is blue. Opacity is fixed at "
+            f"{OVERLAY_OPACITY}. A pixel is tinted only where a predicted mask "
+            "channel is positive. Omit this flag to write mask PNGs only."
+        ),
     )
     return parser.parse_args(argv)
 
@@ -139,6 +164,47 @@ def predict_rgb_mask(model, path, size, device, threshold, n_class):
     return rgb
 
 
+def resized_field_rgb(path, size):
+    """RGB uint8 photo at the square size ``predict_rgb_mask`` uses.
+
+    This is ``read_image_chw`` rounded back to uint8, so an overlay lines
+    up with the mask from that same call. Channel 0 is red, channel 1 is
+    green, and channel 2 is blue. It is not the original photo's pixel grid.
+    """
+    chw = read_image_chw(path, size)
+    if chw.ndim != 3 or chw.shape[0] != 3:
+        raise SystemExit(f"expected a 3-channel CHW image, got shape {chw.shape}")
+    rgb = np.transpose(chw, (1, 2, 0))
+    return np.ascontiguousarray(np.clip(np.rint(rgb), 0, 255).astype(np.uint8))
+
+
+def overlay_rgb(field_rgb, mask_rgb):
+    """Draw a ``predict_rgb_mask`` result on the resized field image.
+
+    ``field_rgb`` and ``mask_rgb`` are uint8 RGB arrays of the same shape.
+    Channel 0 is red, channel 1 is green, and channel 2 is blue. Opacity is
+    the fixed ``OVERLAY_OPACITY``: that share of the mask color, and the
+    rest of the photo, so the picture stays visible. Only pixels where a
+    mask channel is greater than 0 are tinted. This does not label any
+    channel as diseased.
+    """
+    if getattr(field_rgb, "shape", None) != getattr(mask_rgb, "shape", None):
+        raise ValueError(
+            f"field image shape {getattr(field_rgb, 'shape', None)} does not match "
+            f"mask shape {getattr(mask_rgb, 'shape', None)}"
+        )
+    if field_rgb.ndim != 3 or field_rgb.shape[2] != 3:
+        raise ValueError(f"expected HxWx3 RGB arrays, got shape {field_rgb.shape}")
+    if field_rgb.dtype != np.uint8 or mask_rgb.dtype != np.uint8:
+        raise ValueError("overlay inputs must be uint8 RGB")
+    field = field_rgb.astype(np.float32)
+    blended = field * (1.0 - OVERLAY_OPACITY) + mask_rgb.astype(np.float32) * OVERLAY_OPACITY
+    active = np.any(mask_rgb > 0, axis=2)
+    out = field.copy()
+    out[active] = blended[active]
+    return np.ascontiguousarray(np.clip(np.rint(out), 0, 255).astype(np.uint8))
+
+
 def main(argv=None):
     args = parse_args(argv)
     if not 0.0 < args.threshold < 1.0:
@@ -157,6 +223,10 @@ def main(argv=None):
 
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
+    overlay_dir = None
+    if args.overlay_dir is not None:
+        overlay_dir = Path(args.overlay_dir)
+        overlay_dir.mkdir(parents=True, exist_ok=True)
     print(
         f"images: {len(paths)}  size: {size}  device: {device}  "
         f"model: {model.backbone_name}"
@@ -170,6 +240,16 @@ def main(argv=None):
         if not written:
             raise SystemExit(f"failed to write {destination}")
         print(f"wrote {destination}")
+        if overlay_dir is None:
+            continue
+        field = resized_field_rgb(path, size)
+        blended = overlay_rgb(field, rgb)
+        overlay_path = overlay_dir / f"{path.stem}_overlay.png"
+        # Same RGB-to-BGR write as the mask PNG. The array above is RGB.
+        written = cv2.imwrite(str(overlay_path), cv2.cvtColor(blended, cv2.COLOR_RGB2BGR))
+        if not written:
+            raise SystemExit(f"failed to write {overlay_path}")
+        print(f"wrote {overlay_path}")
     return 0
 
 
