@@ -6,7 +6,7 @@ The command sequence from a fresh clone through train, evaluate, predict, severi
 
 How to set up for a change, run the tests, and what a change may claim is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
-Shipped milestones M1–M10, and the open TODO for dataset access, contact, and license, are in [`ROADMAP.md`](ROADMAP.md).
+Shipped milestones M1–M10 and M12, and the open TODO for dataset access, contact, and license, are in [`ROADMAP.md`](ROADMAP.md).
 
 ## What is in this repository
 

@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones M1–M10 are in this repository. Each entry links the milestone to the GitHub issue that named it. The text restates files and limits this tree already documents. It does not add a loss, an overlap score, a pixel share, an image count, a contact, or a license.
+Milestones M1–M10 and M12 are in this repository. Each entry links the milestone to the GitHub issue that named it. The text restates files and limits this tree already documents. It does not add a loss, an overlap score, a pixel share, an image count, a contact, or a license.
 
 ## Shipped
 
@@ -63,6 +63,12 @@ Milestones M1–M10 are in this repository. Each entry links the milestone to th
 [#19](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/19) — [M10] CONTRIBUTING.md: dev setup, running tests, and honest-reporting rules
 
 [`CONTRIBUTING.md`](CONTRIBUTING.md) covers the CPU development install, `python -m pytest`, one change per pull request, and the rule against invented results, metrics, or dataset claims. It points at the dataset-card blanks and says to leave them blank. [`README.md`](README.md) links that guide.
+
+### M12. Optional mask overlay images from predict.py
+
+[#23](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/23) — [M12] Optional mask overlay images from predict.py
+
+`predict.py` accepts `--overlay-dir`. When it is set, the command also writes one PNG per field image, named `<stem>_overlay.png`, that draws the predicted mask on the input image at the square size the command ran. The blend uses a fixed opacity of 0.45 and tints a pixel only where a predicted mask channel is positive. It does not label a channel as diseased. Without the flag, the command writes the same mask PNGs as before. [`docs/quickstart.md`](docs/quickstart.md) documents the flag.
 
 ## Open next steps
 
