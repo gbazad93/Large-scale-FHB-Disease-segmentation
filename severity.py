@@ -15,13 +15,19 @@ not the mean of the per-image shares.
 The share uses the mask as written, at the size ``predict.py`` saved. It is
 not a published disease-stage scale.
 
+``--csv PATH`` also writes the per-mask rows and the batch row to a CSV
+file. Omit the flag and the command only prints the report. The file does
+not label a channel as diseased.
+
 Run from the repository root:
 
     python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt
     python severity.py --masks predictions --diseased-channel 0
+    python severity.py --masks predictions --diseased-channel 0 --csv predictions/severity.csv
 """
 
 import argparse
+import csv
 from pathlib import Path
 
 import cv2
@@ -148,6 +154,67 @@ def format_severity(value):
     return f"{value:.4f}"
 
 
+CSV_FIELDNAMES = (
+    "name",
+    "diseased_channel",
+    "diseased_pixels",
+    "total_pixels",
+    "severity",
+)
+
+
+def _csv_record(name, diseased_channel, diseased_pixels, total_pixels, severity):
+    return {
+        "name": name,
+        "diseased_channel": diseased_channel,
+        "diseased_pixels": diseased_pixels,
+        "total_pixels": total_pixels,
+        "severity": format_severity(severity),
+    }
+
+
+def write_severity_csv(path, rows, batch):
+    """Write ``score_directory`` rows and the ``batch_severity`` row to ``path``.
+
+    Columns are ``name``, ``diseased_channel``, ``diseased_pixels``,
+    ``total_pixels``, and ``severity``, in that order. One row per mask, in
+    the same order as the printed report, then a row named ``batch``.
+    ``severity`` uses :func:`format_severity`. The batch share is the pooled
+    share already stored on ``batch``. The parent directory is created when
+    it is missing. This does not label a channel as diseased and does not
+    score the masks again.
+    """
+    destination = Path(path)
+    records = [
+        _csv_record(
+            row["name"],
+            row["diseased_channel"],
+            row["diseased_pixels"],
+            row["total_pixels"],
+            row["severity"],
+        )
+        for row in rows
+    ]
+    records.append(
+        _csv_record(
+            "batch",
+            rows[0]["diseased_channel"],
+            batch["diseased_pixels"],
+            batch["total_pixels"],
+            batch["severity"],
+        )
+    )
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=CSV_FIELDNAMES)
+            writer.writeheader()
+            writer.writerows(records)
+    except OSError as exc:
+        raise SystemExit(f"failed to write {destination}: {exc}") from exc
+    return destination
+
+
 def render_report(rows, batch, diseased_channel):
     """Plain-text summary for one run.
 
@@ -205,6 +272,20 @@ def parse_args(argv=None):
             "Required because the shipped annotations do not name a diseased color."
         ),
     )
+    parser.add_argument(
+        "--csv",
+        default=None,
+        metavar="PATH",
+        help=(
+            "Also write the per-mask rows and the batch row to this CSV file. "
+            "Columns are name, diseased_channel, diseased_pixels, total_pixels, "
+            "and severity. One row per mask PNG, in printed order, then a row "
+            "named batch. severity uses four decimal places. The batch share is "
+            "diseased pixels divided by pixels across the files. The parent "
+            "directory is created if it is missing. Omit this flag to print "
+            "the report only. This does not label a channel as diseased."
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -215,6 +296,8 @@ def main(argv=None):
     directory = require_dir(args.masks, "Mask")
     rows, batch = score_directory(directory, args.diseased_channel)
     print(render_report(rows, batch, args.diseased_channel))
+    if args.csv is not None:
+        write_severity_csv(args.csv, rows, batch)
     return 0
 
 
