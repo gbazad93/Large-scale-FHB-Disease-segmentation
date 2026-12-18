@@ -80,7 +80,15 @@ python severity.py --masks predictions --diseased-channel 0
 
 `severity.py` reads the mask PNGs from `--masks`. `--diseased-channel` is required. `0` is red, `1` is green, and `2` is blue. The `0` above is that channel index. The shipped annotations do not name a diseased color: `utils/dataset.py` remaps gray 21 to green and gray 25 to red and does not assign disease names.
 
-For each PNG, and for the batch, the command prints the share of pixels whose selected channel is greater than 0. The batch share is diseased pixels divided by pixels across the files, not the mean of the per-image shares. The share is computed on the mask as written. It is not a published disease-stage scale. The command prints that report and does not write a file.
+For each PNG, and for the batch, the command prints the share of pixels whose selected channel is greater than 0. The batch share is diseased pixels divided by pixels across the files, not the mean of the per-image shares. The share is computed on the mask as written. It is not a published disease-stage scale. The command prints that report. Without `--csv`, it does not write a file.
+
+`--csv` is optional.
+
+```
+python severity.py --masks predictions --diseased-channel 0 --csv predictions/severity.csv
+```
+
+With `--csv`, the command also writes the same per-mask rows and the batch row to that path. The columns, in order, are `name`, `diseased_channel`, `diseased_pixels`, `total_pixels`, and `severity`. One row is written per mask PNG, in the same order as the printed report, then one row whose `name` is `batch`. `severity` uses four decimal places, the same formatting as the printed report. The batch row uses that pooled share. The parent directory of the path is created when it is missing. If the path cannot be written, the command stops with an error after the report is printed, and the printed numbers stay as they are. The CSV records the channel index from `--diseased-channel`. It does not label a channel as diseased.
 
 Mask values must be 0 or 255, which is what `predict.py` writes. The raw annotation PNGs are not a valid `--masks` input for this script.
 

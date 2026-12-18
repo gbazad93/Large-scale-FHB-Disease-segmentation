@@ -5,6 +5,7 @@ These tests build small 0/255 masks, including a PNG written the same way
 share. They do not claim a disease-stage scale.
 """
 
+import csv
 from pathlib import Path
 
 import cv2
@@ -178,6 +179,122 @@ def test_help_documents_the_definition(capsys):
     assert "gray 25" in help_text
     assert "not a published disease-stage scale" in help_text
     assert "not the mean of the per-image shares" in help_text
+    assert "--csv" in help_text
+
+
+def test_cli_without_csv_writes_no_file_and_keeps_the_report(tmp_path, capsys):
+    write_predict_png(tmp_path / "b_pred.png", solid_mask(2, 2, 0, 2))
+    mixed = np.zeros((2, 2, 3), dtype=np.uint8)
+    mixed[0, 0, 0] = 255
+    mixed[:, :, 1] = 255
+    write_predict_png(tmp_path / "a_pred.png", mixed)
+
+    code = severity.main(["--masks", str(tmp_path), "--diseased-channel", "0"])
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "channel 0 greater than 0" in out
+    assert "Not a published disease-stage scale." in out
+    assert "not the mean of the per-image shares." in out
+    assert out.index("a_pred.png") < out.index("b_pred.png")
+    assert "a_pred.png  diseased_pixels=1  total_pixels=4  severity=0.2500" in out
+    assert "b_pred.png  diseased_pixels=4  total_pixels=4  severity=1.0000" in out
+    assert "batch  diseased_pixels=5  total_pixels=8  severity=0.6250" in out
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["a_pred.png", "b_pred.png"]
+
+
+def test_cli_csv_writes_header_rows_and_the_pooled_batch(tmp_path, capsys):
+    # 2/2 and 2/4. The pooled share is 4/6. The mean of the shares is 0.75.
+    write_predict_png(tmp_path / "b.png", solid_mask(2, 2, diseased_channel=1, diseased_rows=1))
+    write_predict_png(tmp_path / "a.png", solid_mask(1, 2, diseased_channel=1, diseased_rows=1))
+    csv_path = tmp_path / "reports" / "severity.csv"
+
+    plain = severity.main(["--masks", str(tmp_path), "--diseased-channel", "1"])
+    assert plain == 0
+    printed = capsys.readouterr().out
+
+    code = severity.main(
+        ["--masks", str(tmp_path), "--diseased-channel", "1", "--csv", str(csv_path)]
+    )
+    assert code == 0
+    again = capsys.readouterr().out
+    assert again == printed
+    assert "a.png  diseased_pixels=2  total_pixels=2  severity=1.0000" in printed
+    assert "b.png  diseased_pixels=2  total_pixels=4  severity=0.5000" in printed
+    assert "batch  diseased_pixels=4  total_pixels=6  severity=0.6667" in printed
+    assert severity.format_severity(4 / 6) == "0.6667"
+
+    with csv_path.open(newline="", encoding="utf-8") as handle:
+        table = list(csv.reader(handle))
+    assert table == [
+        ["name", "diseased_channel", "diseased_pixels", "total_pixels", "severity"],
+        ["a.png", "1", "2", "2", "1.0000"],
+        ["b.png", "1", "2", "4", "0.5000"],
+        ["batch", "1", "4", "6", "0.6667"],
+    ]
+    printed_severity = {
+        "a.png": "1.0000",
+        "b.png": "0.5000",
+        "batch": "0.6667",
+    }
+    for row in table[1:]:
+        assert row[4] == printed_severity[row[0]]
+        assert f"{row[0]}  diseased_pixels={row[2]}  total_pixels={row[3]}  severity={row[4]}" in printed
+
+
+def test_cli_csv_write_error_keeps_the_printed_numbers(tmp_path, capsys):
+    write_predict_png(tmp_path / "b_pred.png", solid_mask(2, 2, 0, 2))
+    mixed = np.zeros((2, 2, 3), dtype=np.uint8)
+    mixed[0, 0, 0] = 255
+    mixed[:, :, 1] = 255
+    write_predict_png(tmp_path / "a_pred.png", mixed)
+    blocked = tmp_path / "not-a-directory"
+    blocked.write_text("blocked")
+    csv_path = blocked / "severity.csv"
+
+    with pytest.raises(SystemExit, match="failed to write") as exc:
+        severity.main(
+            [
+                "--masks",
+                str(tmp_path),
+                "--diseased-channel",
+                "0",
+                "--csv",
+                str(csv_path),
+            ]
+        )
+    assert exc.value.code != 0
+    out = capsys.readouterr().out
+    assert "a_pred.png  diseased_pixels=1  total_pixels=4  severity=0.2500" in out
+    assert "b_pred.png  diseased_pixels=4  total_pixels=4  severity=1.0000" in out
+    assert "batch  diseased_pixels=5  total_pixels=8  severity=0.6250" in out
+    assert out.count("batch  diseased_pixels=5  total_pixels=8  severity=0.6250") == 1
+    assert not csv_path.exists()
+
+
+def test_quickstart_and_roadmap_document_the_csv_flag():
+    quickstart = (REPO_ROOT / "docs" / "quickstart.md").read_text(encoding="utf-8")
+    severity_section = quickstart.split("## 5. Score severity", 1)[1].split(
+        "## 6. Streamlit demo", 1
+    )[0]
+    assert "--csv" in severity_section
+    assert "predictions/severity.csv" in severity_section
+    for column in (
+        "name",
+        "diseased_channel",
+        "diseased_pixels",
+        "total_pixels",
+        "severity",
+    ):
+        assert column in severity_section
+    assert "four decimal" in severity_section
+    assert "does not label a channel as diseased" in severity_section
+    roadmap = (REPO_ROOT / "ROADMAP.md").read_text(encoding="utf-8")
+    assert "### M13. Optional CSV output from severity.py" in roadmap
+    assert (
+        "[#25](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/25)"
+        in roadmap
+    )
+    assert "--csv" in roadmap
 
 
 def test_score_mask_docstring_documents_the_definition():
