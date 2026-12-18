@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones M1–M10, M12, and M13 are in this repository. Each entry links the milestone to the GitHub issue that named it. The text restates files and limits this tree already documents. It does not add a loss, an overlap score, a pixel share, an image count, a contact, or a license.
+Milestones M1–M10, M12, M13, and M14 are in this repository. Each entry links the milestone to the GitHub issue that named it. The text restates files and limits this tree already documents. It does not add a loss, an overlap score, a pixel share, an image count, a contact, or a license.
 
 ## Shipped
 
@@ -75,6 +75,12 @@ Milestones M1–M10, M12, and M13 are in this repository. Each entry links the m
 [#25](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/25) — [M13] Optional CSV output from severity.py
 
 `severity.py` accepts `--csv`. When the flag is set, the command also writes the per-mask rows and the batch row to that path. The columns are `name`, `diseased_channel`, `diseased_pixels`, `total_pixels`, and `severity`. The batch row is named `batch` and uses the pooled share. Without the flag, the command prints the same report and writes no file. `--diseased-channel` stays required. The file does not label a channel as diseased. [`docs/quickstart.md`](docs/quickstart.md) documents the flag.
+
+### M14. Download the overlay PNG from the Streamlit demo
+
+[#27](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/27) — [M14] Download the overlay PNG from the Streamlit demo
+
+`streamlit_app.py` offers a "Download overlay PNG" button next to "Download mask PNG". The file name is the image stem plus `_overlay.png`. The PNG is the overlay shown on the page, blended with the page's Overlay strength. It uses the same RGB PNG encoding as the mask download. The overlay tints every positive mask channel and does not label a channel as diseased. The mask download, the pixel share, the overlay blend, and the report are unchanged. [`docs/quickstart.md`](docs/quickstart.md) documents the button.
 
 ## Open next steps
 
