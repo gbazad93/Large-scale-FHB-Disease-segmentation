@@ -28,6 +28,7 @@ Run from the repository root:
 
 import argparse
 import csv
+import io
 from pathlib import Path
 
 import cv2
@@ -173,6 +174,34 @@ def _csv_record(name, diseased_channel, diseased_pixels, total_pixels, severity)
     }
 
 
+def _write_csv_records(handle, records):
+    """Write ``records`` with :data:`CSV_FIELDNAMES` and :func:`_csv_record` values."""
+    writer = csv.DictWriter(handle, fieldnames=CSV_FIELDNAMES)
+    writer.writeheader()
+    writer.writerows(records)
+
+
+def severity_csv_bytes(name, scored):
+    """CSV bytes for one scored mask, using the ``--csv`` columns.
+
+    ``name`` is the image file name, stored in the ``name`` column.
+    ``scored`` is the dict from :func:`score_mask`. ``severity`` uses
+    :func:`format_severity`. The file has one data row and no batch row.
+    This does not label a channel as diseased and does not score the mask
+    again. The share is not a published disease-stage scale.
+    """
+    record = _csv_record(
+        name,
+        scored["diseased_channel"],
+        scored["diseased_pixels"],
+        scored["total_pixels"],
+        scored["severity"],
+    )
+    buffer = io.StringIO(newline="")
+    _write_csv_records(buffer, [record])
+    return buffer.getvalue().encode("utf-8")
+
+
 def write_severity_csv(path, rows, batch):
     """Write ``score_directory`` rows and the ``batch_severity`` row to ``path``.
 
@@ -207,9 +236,7 @@ def write_severity_csv(path, rows, batch):
     try:
         destination.parent.mkdir(parents=True, exist_ok=True)
         with destination.open("w", newline="", encoding="utf-8") as handle:
-            writer = csv.DictWriter(handle, fieldnames=CSV_FIELDNAMES)
-            writer.writeheader()
-            writer.writerows(records)
+            _write_csv_records(handle, records)
     except OSError as exc:
         raise SystemExit(f"failed to write {destination}: {exc}") from exc
     return destination

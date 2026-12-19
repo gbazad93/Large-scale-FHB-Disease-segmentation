@@ -225,6 +225,39 @@ def test_quickstart_and_roadmap_document_the_overlay_download():
     )
 
 
+def test_streamlit_app_downloads_the_severity_csv():
+    source = (REPO_ROOT / "streamlit_app.py").read_text(encoding="utf-8")
+    assert '"Download severity CSV"' in source
+    assert 'severity.severity_csv_bytes(result["image_name"], result["score"])' in source
+    assert "_severity.csv" in source
+    assert '"Download mask PNG"' in source
+    assert '"Download overlay PNG"' in source
+
+
+def test_quickstart_and_roadmap_document_the_severity_csv_download():
+    quickstart = (REPO_ROOT / "docs" / "quickstart.md").read_text(encoding="utf-8")
+    demo_section = quickstart.split("## 6. Streamlit demo", 1)[1].split("## `--model`", 1)[0]
+    assert "Download severity CSV" in demo_section
+    assert "_severity.csv" in demo_section
+    for column in (
+        "name",
+        "diseased_channel",
+        "diseased_pixels",
+        "total_pixels",
+        "severity",
+    ):
+        assert column in demo_section
+    assert "four decimal" in demo_section
+    assert "does not label a channel as diseased" in demo_section
+    assert "not a published disease-stage scale" in demo_section
+    roadmap = (REPO_ROOT / "ROADMAP.md").read_text(encoding="utf-8")
+    assert "### M15. Download the severity CSV from the Streamlit demo" in roadmap
+    assert (
+        "[#29](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/29)"
+        in roadmap
+    )
+
+
 def test_predict_and_demo_masks_match_on_the_five_samples(tmp_path, capsys):
     checkpoint = tmp_path / "untrained.pt"
     write_untrained_checkpoint(checkpoint, size=64)

@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones M1–M10, M12, M13, and M14 are in this repository. Each entry links the milestone to the GitHub issue that named it. The text restates files and limits this tree already documents. It does not add a loss, an overlap score, a pixel share, an image count, a contact, or a license.
+Milestones M1–M10, M12, M13, M14, and M15 are in this repository. Each entry links the milestone to the GitHub issue that named it. The text restates files and limits this tree already documents. It does not add a loss, an overlap score, a pixel share, an image count, a contact, or a license.
 
 ## Shipped
 
@@ -81,6 +81,12 @@ Milestones M1–M10, M12, M13, and M14 are in this repository. Each entry links 
 [#27](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/27) — [M14] Download the overlay PNG from the Streamlit demo
 
 `streamlit_app.py` offers a "Download overlay PNG" button next to "Download mask PNG". The file name is the image stem plus `_overlay.png`. The PNG is the overlay shown on the page, blended with the page's Overlay strength. It uses the same RGB PNG encoding as the mask download. The overlay tints every positive mask channel and does not label a channel as diseased. The mask download, the pixel share, the overlay blend, and the report are unchanged. [`docs/quickstart.md`](docs/quickstart.md) documents the button.
+
+### M15. Download the severity CSV from the Streamlit demo
+
+[#29](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/29) — [M15] Download the severity CSV from the Streamlit demo
+
+`streamlit_app.py` offers a "Download severity CSV" button next to "Download mask PNG" and "Download overlay PNG". The file name is the image stem plus `_severity.csv`. The file has one row for the image shown on the page, and `name` is that image's file name. The columns are `name`, `diseased_channel`, `diseased_pixels`, `total_pixels`, and `severity`, with `severity` written to four decimal places, the same columns and formatting as `severity.py --csv`. The file does not label a channel as diseased, and the pixel share is not a published disease-stage scale. The mask download, the overlay download, the pixel share, the overlay blend, and the report are unchanged. [`docs/quickstart.md`](docs/quickstart.md) documents the button.
 
 ## Open next steps
 
