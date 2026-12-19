@@ -150,4 +150,7 @@ def test_quickstart_and_roadmap_document_the_overlay_flag():
     )
     assert "--overlay-dir" in roadmap
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-    assert "M1–M10 and M12" in readme
+    assert (
+        "Shipped milestones, and the open TODO for dataset access, contact, and license, are in [`ROADMAP.md`](ROADMAP.md)."
+        in readme
+    )

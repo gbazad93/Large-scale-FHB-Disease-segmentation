@@ -15,6 +15,7 @@ import streamlit as st
 
 import field_demo
 import predict
+import severity
 from utils.runtime import REPO_ROOT
 
 st.set_page_config(page_title="FHB field demo", layout="wide")
@@ -170,6 +171,12 @@ def main():
         data=field_demo.mask_png_bytes(result["overlay_rgb"]),
         file_name=f"{Path(result['image_name']).stem}_overlay.png",
         mime="image/png",
+    )
+    st.download_button(
+        "Download severity CSV",
+        data=severity.severity_csv_bytes(result["image_name"], result["score"]),
+        file_name=f"{Path(result['image_name']).stem}_severity.csv",
+        mime="text/csv",
     )
 
 

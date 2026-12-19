@@ -6,6 +6,7 @@ share. They do not claim a disease-stage scale.
 """
 
 import csv
+import io
 from pathlib import Path
 
 import cv2
@@ -269,6 +270,46 @@ def test_cli_csv_write_error_keeps_the_printed_numbers(tmp_path, capsys):
     assert "batch  diseased_pixels=5  total_pixels=8  severity=0.6250" in out
     assert out.count("batch  diseased_pixels=5  total_pixels=8  severity=0.6250") == 1
     assert not csv_path.exists()
+
+
+def test_severity_csv_bytes_match_score_mask_for_the_selected_channel():
+    rgb = np.zeros((2, 3, 3), dtype=np.uint8)
+    rgb[0, 0, 0] = 255
+    rgb[:, :, 1] = 255
+    scored = severity.score_mask(rgb, 0)
+    other = severity.score_mask(rgb, 1)
+    assert scored["diseased_pixels"] != other["diseased_pixels"]
+    raw = severity.severity_csv_bytes("plot.JPG", scored)
+    table = list(csv.reader(io.StringIO(raw.decode("utf-8"), newline="")))
+    assert table == [
+        ["name", "diseased_channel", "diseased_pixels", "total_pixels", "severity"],
+        [
+            "plot.JPG",
+            str(scored["diseased_channel"]),
+            str(scored["diseased_pixels"]),
+            str(scored["total_pixels"]),
+            severity.format_severity(scored["severity"]),
+        ],
+    ]
+    assert table[0] == list(severity.CSV_FIELDNAMES)
+    assert table[1][4] == "0.1667"
+    assert scored["severity"] == pytest.approx(1 / 6)
+    green = list(
+        csv.reader(
+            io.StringIO(
+                severity.severity_csv_bytes("plot.JPG", other).decode("utf-8"),
+                newline="",
+            )
+        )
+    )
+    assert green[1] == [
+        "plot.JPG",
+        str(other["diseased_channel"]),
+        str(other["diseased_pixels"]),
+        str(other["total_pixels"]),
+        severity.format_severity(other["severity"]),
+    ]
+    assert green[1][4] == "1.0000"
 
 
 def test_quickstart_and_roadmap_document_the_csv_flag():
