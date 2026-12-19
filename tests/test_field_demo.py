@@ -8,6 +8,7 @@ import Streamlit.
 
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 import torch
@@ -181,6 +182,47 @@ def test_mask_png_roundtrip_matches_predict_read(tmp_path):
     loaded = severity.read_predicted_mask(path)
     np.testing.assert_array_equal(loaded, mask)
     assert severity.score_mask(loaded, 0)["severity"] == 0.5
+
+
+def test_overlay_png_decodes_to_overlay_rgb_and_differs_from_the_mask():
+    field = np.full((2, 2, 3), 100, dtype=np.uint8)
+    mask = np.zeros((2, 2, 3), dtype=np.uint8)
+    mask[0, 0, 0] = 255
+    overlay_rgb = field_demo.overlay_mask(field, mask, alpha=0.45)
+    assert not np.array_equal(overlay_rgb, mask)
+    encoded_overlay = field_demo.mask_png_bytes(overlay_rgb)
+    encoded_mask = field_demo.mask_png_bytes(mask)
+    assert encoded_overlay != encoded_mask
+    decoded_bgr = cv2.imdecode(
+        np.frombuffer(encoded_overlay, dtype=np.uint8), cv2.IMREAD_COLOR
+    )
+    decoded_rgb = cv2.cvtColor(decoded_bgr, cv2.COLOR_BGR2RGB)
+    np.testing.assert_array_equal(decoded_rgb, overlay_rgb)
+
+
+def test_streamlit_app_downloads_the_shown_overlay():
+    source = (REPO_ROOT / "streamlit_app.py").read_text(encoding="utf-8")
+    assert '"Download overlay PNG"' in source
+    assert 'field_demo.mask_png_bytes(result["overlay_rgb"])' in source
+    assert "_overlay.png" in source
+    assert '"Download mask PNG"' in source
+    assert 'field_demo.mask_png_bytes(result["mask_rgb"])' in source
+    assert "_pred.png" in source
+
+
+def test_quickstart_and_roadmap_document_the_overlay_download():
+    quickstart = (REPO_ROOT / "docs" / "quickstart.md").read_text(encoding="utf-8")
+    demo_section = quickstart.split("## 6. Streamlit demo", 1)[1].split("## `--model`", 1)[0]
+    assert "Download overlay PNG" in demo_section
+    assert "_overlay.png" in demo_section
+    assert "Overlay strength" in demo_section
+    assert "does not label a channel as diseased" in demo_section
+    roadmap = (REPO_ROOT / "ROADMAP.md").read_text(encoding="utf-8")
+    assert "### M14. Download the overlay PNG from the Streamlit demo" in roadmap
+    assert (
+        "[#27](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/27)"
+        in roadmap
+    )
 
 
 def test_predict_and_demo_masks_match_on_the_five_samples(tmp_path, capsys):

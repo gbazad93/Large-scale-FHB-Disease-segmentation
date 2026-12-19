@@ -165,6 +165,12 @@ def main():
         file_name=f"{Path(result['image_name']).stem}_pred.png",
         mime="image/png",
     )
+    st.download_button(
+        "Download overlay PNG",
+        data=field_demo.mask_png_bytes(result["overlay_rgb"]),
+        file_name=f"{Path(result['image_name']).stem}_overlay.png",
+        mime="image/png",
+    )
 
 
 main()
