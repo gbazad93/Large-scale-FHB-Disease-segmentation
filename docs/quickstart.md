@@ -38,7 +38,15 @@ The file written is `checkpoints/sample_resnet18_unet.pt` (the default `--output
 python evaluate.py --checkpoint checkpoints/sample_resnet18_unet.pt
 ```
 
-This compares the checkpoint with the paired masks in the default image and mask folders. It prints to the terminal and does not write a file. The printout is a scope line, the file count, the square size, the threshold, the backbone name, `pixel_agreement`, and one line per channel with `mask_pixels`, `predicted_pixels`, `dice`, and `iou`. Those figures describe this run. Omit `--model` to use the backbone name stored in the checkpoint.
+This compares the checkpoint with the paired masks in the default image and mask folders. It prints to the terminal. Without `--csv`, it does not write a file. The printout is a scope line, the file count, the square size, the threshold, the backbone name, `pixel_agreement`, and one line per channel with `mask_pixels`, `predicted_pixels`, `dice`, and `iou`. Those figures describe this run. Omit `--model` to use the backbone name stored in the checkpoint.
+
+`--csv` is optional.
+
+```
+python evaluate.py --checkpoint checkpoints/sample_resnet18_unet.pt --csv predictions/evaluate.csv
+```
+
+With `--csv`, the command also writes one row per mask channel to that path, in channel order. The columns, in order, are `channel`, `files`, `size`, `threshold`, `model`, `mask_pixels`, `predicted_pixels`, `dice`, and `iou`. `dice` and `iou` use four decimal places, the same text the command prints, or `n/a` when the denominator is 0. `files`, `size`, `threshold`, and `model` repeat the values from the printed `files: ... size: ... threshold: ... model: ...` line. The parent directory of the path is created when it is missing. If the path cannot be written, the command stops with an error after the report is printed, and the printed numbers stay as they are. The file records this run's overlap on the given folders. It is not a benchmark result. The CSV does not add a metric the command does not already print.
 
 ## 4. Predict
 
