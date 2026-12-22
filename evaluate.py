@@ -3,13 +3,20 @@
 Prints per-channel overlap for the files in ``--images`` and ``--masks``.
 The printout describes that comparison on this run.
 
+``--csv PATH`` also writes one row per mask channel to a CSV file. Omit
+the flag and the command only prints the report. The file records this
+run's overlap on the given folders. It is not a benchmark result.
+
 Run from the repository root:
 
     python evaluate.py --checkpoint checkpoints/sample_resnet18_unet.pt
     python evaluate.py --checkpoint checkpoints/sample_resnet18_unet.pt --model resnet18
+    python evaluate.py --checkpoint checkpoints/sample_resnet18_unet.pt --csv predictions/evaluate.csv
 """
 
 import argparse
+import csv
+from pathlib import Path
 
 import torch
 from torch.utils.data import DataLoader
@@ -71,6 +78,22 @@ def parse_args(argv=None):
         default=0.5,
         help="Sigmoid cutoff that turns a channel into a positive pixel.",
     )
+    parser.add_argument(
+        "--csv",
+        default=None,
+        metavar="PATH",
+        help=(
+            "Also write one row per mask channel to this CSV file. "
+            "Columns are channel, files, size, threshold, model, "
+            "mask_pixels, predicted_pixels, dice, and iou. "
+            "dice and iou use the same four-decimal text the command prints, "
+            "or n/a when the denominator is 0. files, size, threshold, and "
+            "model repeat the printed files line. The parent directory is "
+            "created if it is missing. Omit this flag to print the report only. "
+            "The file records this run's overlap on the given folders. "
+            "It is not a benchmark result."
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -78,6 +101,43 @@ def ratio_text(numerator, denominator):
     if denominator <= 0:
         return "n/a"
     return f"{numerator / denominator:.4f}"
+
+
+CSV_FIELDNAMES = (
+    "channel",
+    "files",
+    "size",
+    "threshold",
+    "model",
+    "mask_pixels",
+    "predicted_pixels",
+    "dice",
+    "iou",
+)
+
+
+def write_evaluate_csv(path, rows):
+    """Write one overlap row per mask channel to ``path``.
+
+    Columns are ``channel``, ``files``, ``size``, ``threshold``, ``model``,
+    ``mask_pixels``, ``predicted_pixels``, ``dice``, and ``iou``, in that
+    order. One row per channel, in channel order. ``dice`` and ``iou`` are
+    the same text the command prints, including ``n/a`` when the denominator
+    is 0. ``files``, ``size``, ``threshold``, and ``model`` repeat the values
+    from the printed files line. The parent directory is created when it is
+    missing. This does not score the masks again and does not add a metric
+    the command does not already print.
+    """
+    destination = Path(path)
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=CSV_FIELDNAMES)
+            writer.writeheader()
+            writer.writerows(rows)
+    except OSError as exc:
+        raise SystemExit(f"failed to write {destination}: {exc}") from exc
+    return destination
 
 
 def main(argv=None):
@@ -161,6 +221,7 @@ def main(argv=None):
         f"model: {model.backbone_name}"
     )
     print(f"pixel_agreement: {ratio_text(agreed, total_pixels)}")
+    csv_rows = []
     for channel in range(n_class):
         tp = float(true_positive[channel])
         fp = float(false_positive[channel])
@@ -173,6 +234,21 @@ def main(argv=None):
             f"predicted_pixels={int(predicted_pixels[channel])}  "
             f"dice={dice}  iou={iou}"
         )
+        csv_rows.append(
+            {
+                "channel": channel,
+                "files": files,
+                "size": size,
+                "threshold": args.threshold,
+                "model": model.backbone_name,
+                "mask_pixels": int(mask_pixels[channel]),
+                "predicted_pixels": int(predicted_pixels[channel]),
+                "dice": dice,
+                "iou": iou,
+            }
+        )
+    if args.csv is not None:
+        write_evaluate_csv(args.csv, csv_rows)
     return 0
 
 
