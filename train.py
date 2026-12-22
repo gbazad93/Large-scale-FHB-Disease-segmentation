@@ -8,17 +8,25 @@ the training objective on the files in ``--images`` and ``--masks``.
 rotations, and color jitter while training. The geometric map is shared by
 the image and the mask. Color jitter changes the image only.
 
+``--csv PATH`` also writes one row per epoch to a CSV file. Omit the flag
+and the command only prints the lines. The file records this run's mean
+training objective on the files it was given. It is not a validation score,
+an accuracy, or a benchmark result.
+
 Run from the repository root:
 
     python train.py
     python train.py --epochs 1 --size 128 --no-pretrained
     python train.py --model resnet34 --epochs 1 --size 128 --no-pretrained
     python train.py --epochs 1 --size 128 --no-pretrained --augment
+    python train.py --epochs 1 --size 128 --no-pretrained --csv checkpoints/train.csv
 """
 
 import argparse
+import csv
 import math
 import random
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -121,6 +129,24 @@ def parse_args(argv=None):
             "--no-pretrained leaves every weight random."
         ),
     )
+    parser.add_argument(
+        "--csv",
+        default=None,
+        metavar="PATH",
+        help=(
+            "Also write one row per epoch to this CSV file. "
+            "Columns are epoch, epochs, mean_loss, files, size, model, "
+            "pretrained_encoder, and augment. mean_loss uses the same "
+            "six-decimal text the command prints. files, size, and model "
+            "repeat the printed training-files and device lines. "
+            "pretrained_encoder is the boolean printed as pretrained_encoder. "
+            "augment is true only when --augment was passed. The parent "
+            "directory is created if it is missing. Omit this flag to print "
+            "the lines only. The file records this run's mean training "
+            "objective on the files it was given. It is not a validation "
+            "score, an accuracy, or a benchmark result."
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -128,6 +154,45 @@ def set_seed(seed):
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
+
+
+CSV_FIELDNAMES = (
+    "epoch",
+    "epochs",
+    "mean_loss",
+    "files",
+    "size",
+    "model",
+    "pretrained_encoder",
+    "augment",
+)
+
+
+def write_train_csv(path, rows):
+    """Write one training-loss row per epoch to ``path``.
+
+    Columns are ``epoch``, ``epochs``, ``mean_loss``, ``files``, ``size``,
+    ``model``, ``pretrained_encoder``, and ``augment``, in that order. One
+    row per epoch, in epoch order. ``mean_loss`` is the same six-decimal
+    text the command prints. ``files``, ``size``, and ``model`` repeat the
+    values from the printed training-files and device lines.
+    ``pretrained_encoder`` is the boolean printed as ``pretrained_encoder:``.
+    ``augment`` is true only when ``--augment`` was passed. The parent
+    directory is created when it is missing. This does not train again and
+    does not add a metric the command does not already print. The file
+    records this run's mean training objective on the files it was given.
+    It is not a validation score, an accuracy, or a benchmark result.
+    """
+    destination = Path(path)
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=CSV_FIELDNAMES)
+            writer.writeheader()
+            writer.writerows(rows)
+    except OSError as exc:
+        raise SystemExit(f"failed to write {destination}: {exc}") from exc
+    return destination
 
 
 def maybe_augment(images, masks, enabled, generator):
@@ -205,6 +270,7 @@ def main(argv=None):
         )
 
     model.train()
+    epoch_rows = []
     for epoch in range(1, args.epochs + 1):
         total = 0.0
         count = 0
@@ -233,7 +299,20 @@ def main(argv=None):
         mean_loss = total / count
         if not math.isfinite(mean_loss):
             raise SystemExit(f"epoch {epoch} mean loss is not finite ({mean_loss}).")
-        print(f"epoch {epoch}/{args.epochs}  mean_loss {mean_loss:.6f}")
+        loss_text = f"{mean_loss:.6f}"
+        print(f"epoch {epoch}/{args.epochs}  mean_loss {loss_text}")
+        epoch_rows.append(
+            {
+                "epoch": epoch,
+                "epochs": args.epochs,
+                "mean_loss": loss_text,
+                "files": len(dataset),
+                "size": size,
+                "model": args.model,
+                "pretrained_encoder": args.pretrained,
+                "augment": args.augment,
+            }
+        )
 
     destination = save_checkpoint(
         args.output,
@@ -246,6 +325,8 @@ def main(argv=None):
         mask_suffix=args.mask_suffix,
     )
     print(f"wrote {destination}")
+    if args.csv is not None:
+        write_train_csv(args.csv, epoch_rows)
     return 0
 
 

@@ -28,9 +28,17 @@ python train.py --epochs 1 --size 128 --no-pretrained
 
 `--model` defaults to `resnet18`. `--no-pretrained` leaves every weight random and does not download an encoder checkpoint. `--device` defaults to `cpu`.
 
-The command prints the training file count, then device, size, epochs, batch size, model name, and whether the encoder was pretrained. It prints one `mean_loss` line per epoch. That value is the mean `BCEWithLogitsLoss` on these files for that epoch. It then prints the checkpoint path it wrote.
+The command prints the training file count, then device, size, epochs, batch size, model name, and whether the encoder was pretrained. It prints one `mean_loss` line per epoch. That value is the mean `BCEWithLogitsLoss` on these files for that epoch. It then prints the checkpoint path it wrote. Without `--csv`, it does not write a CSV file.
 
-The file written is `checkpoints/sample_resnet18_unet.pt` (the default `--output`). `evaluate.py`, `predict.py`, and the demo load that file.
+The checkpoint written is `checkpoints/sample_resnet18_unet.pt` (the default `--output`). `evaluate.py`, `predict.py`, and the demo load that file.
+
+`--csv` is optional.
+
+```
+python train.py --epochs 1 --size 128 --no-pretrained --csv checkpoints/train.csv
+```
+
+With `--csv`, the command also writes one row per epoch to that path, in epoch order, after training finishes. The columns, in order, are `epoch`, `epochs`, `mean_loss`, `files`, `size`, `model`, `pretrained_encoder`, and `augment`. `mean_loss` uses six decimal places, the same text the command prints on the `epoch N/M  mean_loss ...` line. `files`, `size`, and `model` repeat the values from the printed `training files:` and `device: ... size: ... model: ...` lines. `pretrained_encoder` is the boolean printed as `pretrained_encoder:` (`True` or `False`). `augment` is `True` only when `--augment` was passed, and `False` otherwise. The parent directory of the path is created when it is missing. If the path cannot be written, the command stops with an error after those lines are printed, and the printed numbers stay as they are. The file records this run's mean training objective on the files it was given. It is not a validation score, an accuracy, or a benchmark result. The CSV does not add a metric the command does not already print.
 
 ## 3. Evaluate
 
