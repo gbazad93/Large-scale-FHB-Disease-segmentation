@@ -12,14 +12,21 @@ opacity is fixed at ``OVERLAY_OPACITY``. A pixel is tinted only where a
 predicted mask channel is positive. The overlay does not label a channel
 as diseased. Omit the flag and the command writes mask PNGs only.
 
+``--csv PATH`` also writes one row per input image to a CSV file. Omit the
+flag and the command only prints the lines and writes the mask PNGs. The
+file records the output paths this run wrote. It does not add a pixel
+count, a severity, an accuracy, Dice, or IoU.
+
 Run from the repository root:
 
     python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt
     python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt --model resnet18
     python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt --overlay-dir predictions/overlays
+    python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt --csv predictions/predict.csv
 """
 
 import argparse
+import csv
 from pathlib import Path
 
 import cv2
@@ -100,7 +107,60 @@ def parse_args(argv=None):
             "channel is positive. Omit this flag to write mask PNGs only."
         ),
     )
+    parser.add_argument(
+        "--csv",
+        default=None,
+        metavar="PATH",
+        help=(
+            "Also write one row per input image to this CSV file. "
+            "Columns are image, mask, overlay, size, threshold, and model. "
+            "image is the input image file name. mask is the mask path "
+            "printed on the wrote line. overlay is the overlay path printed "
+            "when --overlay-dir is set, and empty otherwise. size and model "
+            "repeat the printed images line. threshold is the --threshold "
+            "this run used. The parent directory is created if it is missing. "
+            "Omit this flag to print the lines and write the mask PNGs only. "
+            "The file records the output paths this run wrote. It does not "
+            "add a pixel count, a severity, an accuracy, Dice, or IoU."
+        ),
+    )
     return parser.parse_args(argv)
+
+
+CSV_FIELDNAMES = (
+    "image",
+    "mask",
+    "overlay",
+    "size",
+    "threshold",
+    "model",
+)
+
+
+def write_predict_csv(path, rows):
+    """Write one output-path row per input image to ``path``.
+
+    Columns are ``image``, ``mask``, ``overlay``, ``size``, ``threshold``,
+    and ``model``, in that order. One row per input image, in the order the
+    command processed them. ``image`` is the input image file name. ``mask``
+    is the mask path printed on the ``wrote`` line. ``overlay`` is the
+    overlay path printed when ``--overlay-dir`` is set, and empty otherwise.
+    ``size`` and ``model`` repeat the values from the printed images line.
+    ``threshold`` is the cutoff this run used. The parent directory is
+    created when it is missing. This does not predict again and does not
+    add a pixel count, a severity, an accuracy, Dice, or IoU. The overlay
+    column does not label a channel as diseased.
+    """
+    destination = Path(path)
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=CSV_FIELDNAMES)
+            writer.writeheader()
+            writer.writerows(rows)
+    except OSError as exc:
+        raise SystemExit(f"failed to write {destination}: {exc}") from exc
+    return destination
 
 
 def list_images(directory):
@@ -232,6 +292,7 @@ def main(argv=None):
         f"model: {model.backbone_name}"
     )
 
+    csv_rows = []
     for path in paths:
         rgb = predict_rgb_mask(model, path, size, device, args.threshold, n_class)
         destination = output_dir / f"{path.stem}_pred.png"
@@ -240,16 +301,31 @@ def main(argv=None):
         if not written:
             raise SystemExit(f"failed to write {destination}")
         print(f"wrote {destination}")
-        if overlay_dir is None:
-            continue
-        field = resized_field_rgb(path, size)
-        blended = overlay_rgb(field, rgb)
-        overlay_path = overlay_dir / f"{path.stem}_overlay.png"
-        # Same RGB-to-BGR write as the mask PNG. The array above is RGB.
-        written = cv2.imwrite(str(overlay_path), cv2.cvtColor(blended, cv2.COLOR_RGB2BGR))
-        if not written:
-            raise SystemExit(f"failed to write {overlay_path}")
-        print(f"wrote {overlay_path}")
+        overlay_text = ""
+        if overlay_dir is not None:
+            field = resized_field_rgb(path, size)
+            blended = overlay_rgb(field, rgb)
+            overlay_path = overlay_dir / f"{path.stem}_overlay.png"
+            # Same RGB-to-BGR write as the mask PNG. The array above is RGB.
+            written = cv2.imwrite(
+                str(overlay_path), cv2.cvtColor(blended, cv2.COLOR_RGB2BGR)
+            )
+            if not written:
+                raise SystemExit(f"failed to write {overlay_path}")
+            print(f"wrote {overlay_path}")
+            overlay_text = str(overlay_path)
+        csv_rows.append(
+            {
+                "image": path.name,
+                "mask": str(destination),
+                "overlay": overlay_text,
+                "size": size,
+                "threshold": args.threshold,
+                "model": model.backbone_name,
+            }
+        )
+    if args.csv is not None:
+        write_predict_csv(args.csv, csv_rows)
     return 0
 
 
