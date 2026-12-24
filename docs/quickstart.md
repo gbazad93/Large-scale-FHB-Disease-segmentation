@@ -62,6 +62,8 @@ With `--csv`, the command also writes one row per mask channel to that path, in 
 python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt
 ```
 
+`--images` accepts a directory or one image file. The default is `dataset/images`. A directory lists supported images in that folder, sorted by name, and predicts each one. Supported suffixes, case-insensitive, are `.jpg`, `.jpeg`, `.png`, `.bmp`, `.tif`, and `.tiff`. One file writes the same `<stem>_pred.png` name the directory path uses. An existing file with any other suffix stops with an error that names the path. A missing path stops with an error that names the path.
+
 This writes one PNG per field image into `predictions/` (the default `--output-dir`). On the five sample photographs the files are:
 
 - `predictions/CP1_4626_pred.png`
@@ -71,6 +73,14 @@ This writes one PNG per field image into `predictions/` (the default `--output-d
 - `predictions/CP1_4630_pred.png`
 
 Each PNG has three channels at the square size stored in the checkpoint. Channel 0 is red, channel 1 is green, and channel 2 is blue. A channel is 255 where the sigmoid is at least `--threshold` (default 0.5) and 0 otherwise. The command prints each path it writes. It loads the checkpoint tensors and does not download encoder weights. Without `--csv`, it does not write a CSV file.
+
+One sample photograph can be predicted without copying it into a folder:
+
+```
+python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt --images dataset/images/CP1_4626.JPG
+```
+
+That run writes `predictions/CP1_4626_pred.png`. `--overlay-dir` and `--csv` keep working for a single file. With `--overlay-dir`, the overlay name is the image stem plus `_overlay.png`. With `--csv`, the file has one row for that image, and the columns stay `image`, `mask`, `overlay`, `size`, `threshold`, and `model`.
 
 `--overlay-dir` is optional. Omit it and this command writes only the mask PNGs above.
 

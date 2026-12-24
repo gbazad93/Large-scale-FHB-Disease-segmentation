@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones M1–M10, M12, M13, M14, M15, M16, M17, and M18 are in this repository. Each entry links the milestone to the GitHub issue that named it. The text restates files and limits this tree already documents. It does not add a loss, an overlap score, a pixel share, an image count, a contact, or a license.
+Milestones M1–M10, M12, M13, M14, M15, M16, M17, M18, and M19 are in this repository. Each entry links the milestone to the GitHub issue that named it. The text restates files and limits this tree already documents. It does not add a loss, an overlap score, a pixel share, an image count, a contact, or a license.
 
 ## Shipped
 
@@ -105,6 +105,12 @@ Milestones M1–M10, M12, M13, M14, M15, M16, M17, and M18 are in this repositor
 [#35](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/35) — [M18] Optional CSV output from predict.py
 
 `predict.py` accepts `--csv`. When the flag is set, the command also writes one row per input image to that path, in processing order, after the run finishes. The columns are `image`, `mask`, `overlay`, `size`, `threshold`, and `model`. `image` is the input image file name. `mask` is the mask path printed on the `wrote` line. `overlay` is the overlay path printed when `--overlay-dir` is set, and empty otherwise. `size` and `model` repeat the values from the printed `images: ... size: ... device: ... model: ...` line. `threshold` is the `--threshold` the run used. Without the flag, the command prints the same lines, writes the same mask PNGs, and writes no CSV file. The file does not add a pixel count, a severity, an accuracy, Dice, IoU, or any other metric the command does not already print. It does not label a channel as diseased. [`docs/quickstart.md`](docs/quickstart.md) documents the flag.
+
+### M19. Let predict.py --images accept one image file
+
+[#37](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/37) — [M19] Let predict.py --images accept one image file
+
+`predict.py --images` accepts a directory, as it did before, or one image file. Supported suffixes, case-insensitive, are `.jpg`, `.jpeg`, `.png`, `.bmp`, `.tif`, and `.tiff`. A directory still lists those files, sorted by name, and predicts each one. One file writes `<stem>_pred.png`, and `<stem>_overlay.png` when `--overlay-dir` is set, with the same names the directory path uses. An existing file with any other suffix stops with an error that names the path. A missing path stops with an error that names the path. `--overlay-dir` and `--csv` keep working for a single file. The CSV, when requested, has one row for that image, with the same columns as before: `image`, `mask`, `overlay`, `size`, `threshold`, and `model`. The command does not add a pixel count, a severity, an accuracy, Dice, IoU, or any other metric it does not already print. It does not label a channel as diseased. [`docs/quickstart.md`](docs/quickstart.md) documents the single-file form.
 
 ## Open next steps
 

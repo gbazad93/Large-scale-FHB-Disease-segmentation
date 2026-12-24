@@ -1,5 +1,10 @@
 """Write a mask PNG for each field image using a train.py checkpoint.
 
+``--images`` accepts a directory of field images, or one image file whose
+suffix is a supported image extension. A directory keeps the current
+listing: supported files, sorted by name. One file writes the same
+``<stem>_pred.png`` name the directory path uses.
+
 The output is a 3-channel image. A channel is 255 where the sigmoid is at
 least ``--threshold`` and 0 otherwise. Channel order matches the 0/1 mask
 from ``utils/dataset.py``. ``severity.py`` reads these PNGs and reports the
@@ -23,6 +28,7 @@ Run from the repository root:
     python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt --model resnet18
     python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt --overlay-dir predictions/overlays
     python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt --csv predictions/predict.csv
+    python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt --images dataset/images/CP1_4626.JPG
 """
 
 import argparse
@@ -57,7 +63,8 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description=(
             "Run a train.py checkpoint on field images and write mask PNGs. "
-            "The default image folder is the five sample JPGs. "
+            "The default --images path is the five sample JPGs. "
+            "--images accepts that directory, or one image file. "
             "--overlay-dir also writes one overlay PNG per image."
         ),
         formatter_class=HelpFormatter,
@@ -75,7 +82,11 @@ def parse_args(argv=None):
     parser.add_argument(
         "--images",
         default=str(REPO_ROOT / "dataset" / "images"),
-        help="Directory of field images.",
+        help=(
+            "Directory of field images, or one image file. "
+            "Supported suffixes are .jpg, .jpeg, .png, .bmp, .tif, and .tiff, "
+            "case-insensitive. A directory lists those files, sorted by name."
+        ),
     )
     parser.add_argument(
         "--output-dir",
@@ -170,6 +181,28 @@ def list_images(directory):
             continue
         if name.suffix.lower() in IMAGE_EXTENSIONS:
             paths.append(name)
+    return paths
+
+
+def resolve_image_paths(images):
+    """Return the image paths ``--images`` names.
+
+    A directory keeps the current listing from ``list_images``: supported
+    files, sorted by name, and an error when that listing is empty. One
+    existing file whose suffix is in ``IMAGE_EXTENSIONS`` (case-insensitive)
+    is returned as a one-item list. An existing file with any other suffix
+    stops with an error that names the path. A missing path stops with an
+    error that names the path.
+    """
+    path = Path(images)
+    if path.is_file():
+        if path.suffix.lower() not in IMAGE_EXTENSIONS:
+            raise SystemExit(f"Unsupported image suffix: {path}")
+        return [path]
+    directory = require_dir(images, "Image")
+    paths = list_images(directory)
+    if not paths:
+        raise SystemExit(f"No images found in {directory}")
     return paths
 
 
@@ -269,14 +302,11 @@ def main(argv=None):
     args = parse_args(argv)
     if not 0.0 < args.threshold < 1.0:
         raise SystemExit("--threshold must be between 0 and 1")
-    image_dir = require_dir(args.images, "Image")
+    paths = resolve_image_paths(args.images)
     device = resolve_device(args.device)
     checkpoint = load_checkpoint(args.checkpoint, device)
     trained_size = int(checkpoint.get("image_size", 256))
     size = check_size(args.size if args.size is not None else trained_size)
-    paths = list_images(image_dir)
-    if not paths:
-        raise SystemExit(f"No images found in {image_dir}")
 
     n_class = int(checkpoint["n_class"])
     model = model_from_checkpoint(checkpoint, device, backbone=args.model)
