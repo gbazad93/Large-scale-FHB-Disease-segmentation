@@ -70,7 +70,7 @@ This writes one PNG per field image into `predictions/` (the default `--output-d
 - `predictions/CP1_4629_pred.png`
 - `predictions/CP1_4630_pred.png`
 
-Each PNG has three channels at the square size stored in the checkpoint. Channel 0 is red, channel 1 is green, and channel 2 is blue. A channel is 255 where the sigmoid is at least `--threshold` (default 0.5) and 0 otherwise. The command prints each path it writes. It loads the checkpoint tensors and does not download encoder weights.
+Each PNG has three channels at the square size stored in the checkpoint. Channel 0 is red, channel 1 is green, and channel 2 is blue. A channel is 255 where the sigmoid is at least `--threshold` (default 0.5) and 0 otherwise. The command prints each path it writes. It loads the checkpoint tensors and does not download encoder weights. Without `--csv`, it does not write a CSV file.
 
 `--overlay-dir` is optional. Omit it and this command writes only the mask PNGs above.
 
@@ -87,6 +87,14 @@ With `--overlay-dir`, the command also writes one PNG per field image into that 
 - `predictions/overlays/CP1_4630_overlay.png`
 
 Each overlay is the predicted mask drawn on the field image at the square size this command ran. The mask comes from the same `predict_rgb_mask` path as the mask PNG. Channel 0 is red, channel 1 is green, and channel 2 is blue. The blend uses a fixed opacity of 0.45, so the photo stays visible. A pixel is tinted only where a predicted mask channel is positive. The overlay does not label a channel as diseased. The mask PNGs in `predictions/` are still written, and they are the same files as a run without the flag.
+
+`--csv` is optional.
+
+```
+python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt --csv predictions/predict.csv
+```
+
+With `--csv`, the command also writes one row per input image to that path, in the order it processes them, after the run finishes. The columns, in order, are `image`, `mask`, `overlay`, `size`, `threshold`, and `model`. `image` is the input image file name. `mask` is the mask path printed on the `wrote` line. `overlay` is the overlay path printed when `--overlay-dir` is set, and empty when that flag is omitted. `size` and `model` repeat the values from the printed `images: ... size: ... device: ... model: ...` line. `threshold` is the `--threshold` the run used (default 0.5). The parent directory of the path is created when it is missing. If the path cannot be written, the command stops with an error after the mask PNGs are written and those lines are printed, and the printed lines stay as they are. The CSV records the output files this run wrote. It does not add a pixel count, a severity, an accuracy, Dice, or IoU. It does not label a channel as diseased.
 
 ## 5. Score severity
 

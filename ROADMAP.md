@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones M1–M10, M12, M13, M14, M15, M16, and M17 are in this repository. Each entry links the milestone to the GitHub issue that named it. The text restates files and limits this tree already documents. It does not add a loss, an overlap score, a pixel share, an image count, a contact, or a license.
+Milestones M1–M10, M12, M13, M14, M15, M16, M17, and M18 are in this repository. Each entry links the milestone to the GitHub issue that named it. The text restates files and limits this tree already documents. It does not add a loss, an overlap score, a pixel share, an image count, a contact, or a license.
 
 ## Shipped
 
@@ -99,6 +99,12 @@ Milestones M1–M10, M12, M13, M14, M15, M16, and M17 are in this repository. Ea
 [#33](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/33) — [M17] Optional CSV output from train.py
 
 `train.py` accepts `--csv`. When the flag is set, the command also writes one row per epoch to that path, in epoch order, after training finishes. The columns are `epoch`, `epochs`, `mean_loss`, `files`, `size`, `model`, `pretrained_encoder`, and `augment`. `mean_loss` uses the same six-decimal text the command prints. `files`, `size`, and `model` repeat the values from the printed `training files:` and `device: ... size: ... model: ...` lines. `pretrained_encoder` is the boolean printed as `pretrained_encoder:`. `augment` is true only when `--augment` was passed. Without the flag, the command prints the same lines and writes no CSV file. The file records this run's mean training objective on the files it was given. It is not a validation score, an accuracy, or a benchmark result. The file does not add a metric the command does not already print. [`docs/quickstart.md`](docs/quickstart.md) documents the flag.
+
+### M18. Optional CSV output from predict.py
+
+[#35](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/35) — [M18] Optional CSV output from predict.py
+
+`predict.py` accepts `--csv`. When the flag is set, the command also writes one row per input image to that path, in processing order, after the run finishes. The columns are `image`, `mask`, `overlay`, `size`, `threshold`, and `model`. `image` is the input image file name. `mask` is the mask path printed on the `wrote` line. `overlay` is the overlay path printed when `--overlay-dir` is set, and empty otherwise. `size` and `model` repeat the values from the printed `images: ... size: ... device: ... model: ...` line. `threshold` is the `--threshold` the run used. Without the flag, the command prints the same lines, writes the same mask PNGs, and writes no CSV file. The file does not add a pixel count, a severity, an accuracy, Dice, IoU, or any other metric the command does not already print. It does not label a channel as diseased. [`docs/quickstart.md`](docs/quickstart.md) documents the flag.
 
 ## Open next steps
 
