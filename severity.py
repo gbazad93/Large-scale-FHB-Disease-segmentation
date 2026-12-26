@@ -1,5 +1,9 @@
 """Share of pixels on one channel of a mask written by predict.py.
 
+``--masks`` accepts a directory of mask PNGs, or one mask PNG. A directory
+keeps the current listing: mask PNGs, sorted by name. One file is scored
+on its own, and the printed report still includes the batch row.
+
 Severity is the number of pixels whose selected channel is greater than 0,
 divided by the number of pixels in that mask. ``predict.py`` writes each
 channel as 255 where the sigmoid is at least its threshold, and 0 otherwise.
@@ -10,7 +14,8 @@ The loader remaps annotation gray 21 to green and gray 25 to red. It does
 not name either color as diseased, so this command takes
 ``--diseased-channel`` instead of choosing one. The batch figure is the
 same share pooled over every mask file: diseased pixels divided by pixels,
-not the mean of the per-image shares.
+not the mean of the per-image shares. For one file the batch share is that
+file's own share.
 
 The share uses the mask as written, at the size ``predict.py`` saved. It is
 not a published disease-stage scale.
@@ -24,6 +29,7 @@ Run from the repository root:
     python predict.py --checkpoint checkpoints/sample_resnet18_unet.pt
     python severity.py --masks predictions --diseased-channel 0
     python severity.py --masks predictions --diseased-channel 0 --csv predictions/severity.csv
+    python severity.py --masks predictions/CP1_4626_pred.png --diseased-channel 0
 """
 
 import argparse
@@ -131,15 +137,37 @@ def list_mask_pngs(directory):
     return paths
 
 
-def score_directory(directory, diseased_channel):
-    """Score every mask PNG in ``directory``.
+def resolve_mask_paths(masks):
+    """Return the mask paths ``--masks`` names.
 
-    Each file is read with :func:`read_predicted_mask` and scored with
-    :func:`score_mask`. The batch row comes from :func:`batch_severity`.
+    A directory keeps the current listing from ``list_mask_pngs``: mask
+    PNGs, sorted by name, and an error when that listing is empty. One
+    existing file whose suffix is ``.png`` (case-insensitive) is returned
+    as a one-item list. An existing file with any other suffix stops with
+    an error that names the path. A missing path stops with an error that
+    names the path.
     """
+    path = Path(masks)
+    if path.is_file():
+        if path.suffix.lower() != ".png":
+            raise SystemExit(f"Unsupported mask suffix: {path}")
+        return [path]
+    directory = require_dir(masks, "Mask")
     paths = list_mask_pngs(directory)
     if not paths:
         raise SystemExit(f"No mask PNGs found in {directory}")
+    return paths
+
+
+def score_paths(paths, diseased_channel):
+    """Score every mask PNG in ``paths``.
+
+    Each file is read with :func:`read_predicted_mask` and scored with
+    :func:`score_mask`. The batch row comes from :func:`batch_severity`.
+    For one file the batch share is that file's own share.
+    """
+    if not paths:
+        raise SystemExit("No mask PNGs to score")
     rows = []
     for path in paths:
         rgb = read_predicted_mask(path)
@@ -149,6 +177,18 @@ def score_directory(directory, diseased_channel):
             raise SystemExit(f"{path}: {exc}") from exc
         rows.append({"name": path.name, **scored})
     return rows, batch_severity(rows)
+
+
+def score_directory(directory, diseased_channel):
+    """Score every mask PNG in ``directory``.
+
+    Each file is read with :func:`read_predicted_mask` and scored with
+    :func:`score_mask`. The batch row comes from :func:`batch_severity`.
+    """
+    paths = list_mask_pngs(directory)
+    if not paths:
+        raise SystemExit(f"No mask PNGs found in {directory}")
+    return score_paths(paths, diseased_channel)
 
 
 def format_severity(value):
@@ -203,7 +243,7 @@ def severity_csv_bytes(name, scored):
 
 
 def write_severity_csv(path, rows, batch):
-    """Write ``score_directory`` rows and the ``batch_severity`` row to ``path``.
+    """Write scored mask rows and the ``batch_severity`` row to ``path``.
 
     Columns are ``name``, ``diseased_channel``, ``diseased_pixels``,
     ``total_pixels``, and ``severity``, in that order. One row per mask, in
@@ -286,7 +326,11 @@ def parse_args(argv=None):
     parser.add_argument(
         "--masks",
         default=str(REPO_ROOT / "predictions"),
-        help="Directory of mask PNGs written by predict.py.",
+        help=(
+            "Directory of mask PNGs written by predict.py, or one mask PNG. "
+            "A directory lists those files, sorted by name. One file is "
+            "scored on its own. The suffix .png is case-insensitive."
+        ),
     )
     parser.add_argument(
         "--diseased-channel",
@@ -320,8 +364,8 @@ def main(argv=None):
     args = parse_args(argv)
     if args.diseased_channel < 0:
         raise SystemExit("--diseased-channel must be >= 0")
-    directory = require_dir(args.masks, "Mask")
-    rows, batch = score_directory(directory, args.diseased_channel)
+    paths = resolve_mask_paths(args.masks)
+    rows, batch = score_paths(paths, args.diseased_channel)
     print(render_report(rows, batch, args.diseased_channel))
     if args.csv is not None:
         write_severity_csv(args.csv, rows, batch)

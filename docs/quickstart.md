@@ -112,9 +112,19 @@ With `--csv`, the command also writes one row per input image to that path, in t
 python severity.py --masks predictions --diseased-channel 0
 ```
 
+`--masks` accepts a directory or one mask PNG. The default is `predictions`. A directory lists mask PNGs in that folder, sorted by name, and scores each one. The suffix `.png` is case-insensitive. One file prints the same report shape the directory path uses, including the batch row. For one file the batch share is that file's own share. An existing file with any other suffix stops with an error that names the path. A missing path stops with an error that names the path.
+
 `severity.py` reads the mask PNGs from `--masks`. `--diseased-channel` is required. `0` is red, `1` is green, and `2` is blue. The `0` above is that channel index. The shipped annotations do not name a diseased color: `utils/dataset.py` remaps gray 21 to green and gray 25 to red and does not assign disease names.
 
 For each PNG, and for the batch, the command prints the share of pixels whose selected channel is greater than 0. The batch share is diseased pixels divided by pixels across the files, not the mean of the per-image shares. The share is computed on the mask as written. It is not a published disease-stage scale. The command prints that report. Without `--csv`, it does not write a file.
+
+One predicted mask can be scored without copying it into a folder:
+
+```
+python severity.py --masks predictions/CP1_4626_pred.png --diseased-channel 0
+```
+
+That run scores `predictions/CP1_4626_pred.png` and prints the same report shape as a directory run, including the batch row. `--csv` keeps working for a single file. With `--csv`, the file has the per-mask row and the batch row, and the columns stay `name`, `diseased_channel`, `diseased_pixels`, `total_pixels`, and `severity`.
 
 `--csv` is optional.
 
