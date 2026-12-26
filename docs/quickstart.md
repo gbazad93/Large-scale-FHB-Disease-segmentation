@@ -48,6 +48,22 @@ python evaluate.py --checkpoint checkpoints/sample_resnet18_unet.pt
 
 This compares the checkpoint with the paired masks in the default image and mask folders. It prints to the terminal. Without `--csv`, it does not write a file. The printout is a scope line, the file count, the square size, the threshold, the backbone name, `pixel_agreement`, and one line per channel with `mask_pixels`, `predicted_pixels`, `dice`, and `iou`. Those figures describe this run. Omit `--model` to use the backbone name stored in the checkpoint.
 
+`--images` and `--masks` accept directories, as they did before. `--images` also accepts one image file. `--masks` accepts one mask file when `--images` is one file, or a directory of masks for that one image. Supported image suffixes, case-insensitive, are `.jpg`, `.jpeg`, `.png`, `.bmp`, `.tif`, and `.tiff`. A mask file must use a suffix the current loader can read for the sample masks (`.png`, case-insensitive). Two directories still pair files by image id and `--mask-suffix` (default `_mask`). One image file and one mask file compare that named pair and do not search elsewhere. One image file and a mask directory find `<image-stem><mask-suffix>.*` in that directory. If none or more than one mask matches, the command stops with an error that names the image id and the matches. A directory of images with one mask file stops with an error that names both paths. An existing file with an unsupported suffix stops with an error that names the path. A missing path stops with an error that names the path.
+
+One sample pair can be compared without copying either file into a folder:
+
+```
+python evaluate.py --checkpoint checkpoints/sample_resnet18_unet.pt --images dataset/images/CP1_4626.JPG --masks dataset/annotations/CP1_4626_mask.png
+```
+
+That run compares `dataset/images/CP1_4626.JPG` with `dataset/annotations/CP1_4626_mask.png` and prints the same overlap report shape as a directory run. The same image can also use the annotations directory:
+
+```
+python evaluate.py --checkpoint checkpoints/sample_resnet18_unet.pt --images dataset/images/CP1_4626.JPG --masks dataset/annotations
+```
+
+`--csv` keeps working for a single pair. With `--csv`, the file has one row per mask channel, `files` is 1, and the columns stay `channel`, `files`, `size`, `threshold`, `model`, `mask_pixels`, `predicted_pixels`, `dice`, and `iou`. The file records this run's overlap. It is not a benchmark result.
+
 `--csv` is optional.
 
 ```

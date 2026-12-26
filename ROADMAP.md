@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones M1–M10, M12, M13, M14, M15, M16, M17, M18, M19, and M20 are in this repository. Each entry links the milestone to the GitHub issue that named it. The text restates files and limits this tree already documents. It does not add a loss, an overlap score, a pixel share, an image count, a contact, or a license.
+Milestones M1–M10, M12, M13, M14, M15, M16, M17, M18, M19, M20, and M21 are in this repository. Each entry links the milestone to the GitHub issue that named it. The text restates files and limits this tree already documents. It does not add a loss, an overlap score, a pixel share, an image count, a contact, or a license.
 
 ## Shipped
 
@@ -117,6 +117,12 @@ Milestones M1–M10, M12, M13, M14, M15, M16, M17, M18, M19, and M20 are in this
 [#39](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/39) — [M20] Let severity.py --masks accept one mask PNG
 
 `severity.py --masks` accepts a directory, as it did before, or one mask PNG. The suffix `.png` is case-insensitive. A directory still lists mask PNGs, sorted by name, scores each one, and prints the batch row. One file is scored on its own and prints the same report shape, including the batch row, which for one file is that file's own share. An existing file with any other suffix stops with an error that names the path. A missing path stops with an error that names the path. `--csv` keeps working for a single file. The CSV, when requested, has the per-mask row and the batch row, with the same columns as before: `name`, `diseased_channel`, `diseased_pixels`, `total_pixels`, and `severity`. `--diseased-channel` stays required. The command does not label a channel as diseased, and it does not turn the pixel share into a published disease-stage scale. It does not add an accuracy, Dice, IoU, or any other metric it does not already print. [`docs/quickstart.md`](docs/quickstart.md) documents the single-file form.
+
+### M21. Let evaluate.py compare one image with its paired mask
+
+[#41](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/41) — [M21] Let evaluate.py compare one image with its paired mask
+
+`evaluate.py` accepts directories for `--images` and `--masks`, as it did before, and still pairs those files by image id and `--mask-suffix` (default `_mask`). `--images` also accepts one image file. `--masks` accepts one mask file, or a directory when `--images` is one file. Supported image suffixes, case-insensitive, are `.jpg`, `.jpeg`, `.png`, `.bmp`, `.tif`, and `.tiff`. A mask file must use a suffix the current loader can read for the sample masks. One named pair uses the mask file the caller named and does not search elsewhere. One image file and a mask directory find `<image-stem><mask-suffix>.*`. If none or more than one mask matches, the command stops with an error that names the image id and the matches. A directory of images with one mask file stops with an error that names both paths. An existing file with an unsupported suffix stops with an error that names the path. A missing path stops with an error that names the path. `--csv` keeps working for a single pair. The CSV, when requested, has one row per mask channel, `files` is 1, and the columns stay `channel`, `files`, `size`, `threshold`, `model`, `mask_pixels`, `predicted_pixels`, `dice`, and `iou`. The command does not add a metric it does not already print. It does not label a channel as diseased. [`docs/quickstart.md`](docs/quickstart.md) documents the single-pair form.
 
 ## Open next steps
 

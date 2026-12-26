@@ -3,26 +3,35 @@
 Prints per-channel overlap for the files in ``--images`` and ``--masks``.
 The printout describes that comparison on this run.
 
+``--images`` and ``--masks`` accept directories, as they did before.
+``--images`` also accepts one image file. ``--masks`` accepts one mask
+file, or a directory when ``--images`` is one file. A directory of images
+with one mask file is rejected. One named pair uses the mask file the
+caller named and does not search elsewhere.
+
 ``--csv PATH`` also writes one row per mask channel to a CSV file. Omit
 the flag and the command only prints the report. The file records this
-run's overlap on the given folders. It is not a benchmark result.
+run's overlap on the given files. It is not a benchmark result.
 
 Run from the repository root:
 
     python evaluate.py --checkpoint checkpoints/sample_resnet18_unet.pt
     python evaluate.py --checkpoint checkpoints/sample_resnet18_unet.pt --model resnet18
     python evaluate.py --checkpoint checkpoints/sample_resnet18_unet.pt --csv predictions/evaluate.csv
+    python evaluate.py --checkpoint checkpoints/sample_resnet18_unet.pt --images dataset/images/CP1_4626.JPG --masks dataset/annotations/CP1_4626_mask.png
 """
 
 import argparse
 import csv
+from glob import glob
+from os.path import join
 from pathlib import Path
 
 import torch
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Dataset
 
 from Model.model import backbone_names, load_resnet_unet
-from utils.dataset import BasicDataset
+from utils.dataset import BasicDataset, read_image_chw
 from utils.runtime import (
     REPO_ROOT,
     HelpFormatter,
@@ -33,12 +42,20 @@ from utils.runtime import (
     resolve_device,
 )
 
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
+# Sample annotation masks are PNG. ``BasicDataset._load_mask`` reads that
+# suffix through ``cv2.imread``.
+MASK_EXTENSIONS = {".png"}
+
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description=(
             "Compare a checkpoint from train.py with paired masks. "
-            "Defaults are the five sample pairs in dataset/."
+            "Defaults are the five sample pairs in dataset/. "
+            "--images accepts a directory or one image file. "
+            "--masks accepts a directory, or one mask file when --images "
+            "is one file."
         ),
         formatter_class=HelpFormatter,
     )
@@ -55,12 +72,22 @@ def parse_args(argv=None):
     parser.add_argument(
         "--images",
         default=str(REPO_ROOT / "dataset" / "images"),
-        help="Directory of field images.",
+        help=(
+            "Directory of field images, or one image file. "
+            "Supported suffixes are .jpg, .jpeg, .png, .bmp, .tif, and .tiff, "
+            "case-insensitive. A directory keeps pairing by image id."
+        ),
     )
     parser.add_argument(
         "--masks",
         default=str(REPO_ROOT / "dataset" / "annotations"),
-        help="Directory of mask images paired by filename id.",
+        help=(
+            "Directory of mask images paired by filename id, or one mask file "
+            "when --images is one image file. A mask file uses a suffix the "
+            "sample loader reads for the shipped masks (.png, case-insensitive). "
+            "When --images is one file and --masks is a directory, the mask is "
+            "<image-stem><mask-suffix>.* in that directory."
+        ),
     )
     parser.add_argument("--mask-suffix", default="_mask")
     parser.add_argument(
@@ -90,7 +117,7 @@ def parse_args(argv=None):
             "or n/a when the denominator is 0. files, size, threshold, and "
             "model repeat the printed files line. The parent directory is "
             "created if it is missing. Omit this flag to print the report only. "
-            "The file records this run's overlap on the given folders. "
+            "The file records this run's overlap on the given files. "
             "It is not a benchmark result."
         ),
     )
@@ -140,12 +167,131 @@ def write_evaluate_csv(path, rows):
     return destination
 
 
+def require_existing(path, label):
+    """Return ``path`` when it exists.
+
+    A missing path stops with an error that names the path. ``label`` is
+    ``Image`` or ``Mask``.
+    """
+    candidate = Path(path)
+    if not candidate.exists():
+        raise SystemExit(f"{label} path not found: {candidate}")
+    return candidate
+
+
+def require_supported_image(path):
+    """Stop when an existing image file has an unsupported suffix."""
+    if path.suffix.lower() not in IMAGE_EXTENSIONS:
+        raise SystemExit(f"Unsupported image suffix: {path}")
+    return path
+
+
+def require_supported_mask(path):
+    """Stop when an existing mask file has an unsupported suffix."""
+    if path.suffix.lower() not in MASK_EXTENSIONS:
+        raise SystemExit(f"Unsupported mask suffix: {path}")
+    return path
+
+
+def find_mask_in_directory(image_path, masks_dir, mask_suffix):
+    """Return the one mask in ``masks_dir`` for ``image_path``.
+
+    The directory rule is the same as ``BasicDataset``:
+    ``<image-stem><mask-suffix>.*``. None or more than one match stops with
+    an error that names the image id and the matches.
+    """
+    image_id = image_path.stem
+    matches = sorted(glob(join(str(masks_dir), image_id + mask_suffix + ".*")))
+    if len(matches) != 1:
+        raise SystemExit(
+            f"Either no mask or multiple masks found for the ID {image_id}: {matches}"
+        )
+    return require_supported_mask(Path(matches[0]))
+
+
+class _MaskReader:
+    """Holds ``size`` so ``BasicDataset._load_mask`` can remap one file."""
+
+    def __init__(self, size):
+        self.size = int(size)
+
+
+class NamedPairDataset(Dataset):
+    """One named image file and one named mask file.
+
+    Loading matches ``BasicDataset``: ``read_image_chw`` for the image and
+    the same annotation remap and nearest resize for the mask. The mask
+    filename does not have to follow the directory naming rule.
+    """
+
+    def __init__(self, image_path, mask_path, size):
+        self.image_path = Path(image_path)
+        self.mask_path = Path(mask_path)
+        self.size = int(size)
+        self._mask_reader = _MaskReader(self.size)
+
+    def __len__(self):
+        return 1
+
+    def __getitem__(self, index):
+        if index != 0:
+            raise IndexError(index)
+        image = read_image_chw(self.image_path, self.size)
+        mask = BasicDataset._load_mask(self._mask_reader, str(self.mask_path))
+        return {
+            "image": torch.from_numpy(image).type(torch.FloatTensor),
+            "mask": torch.from_numpy(mask).type(torch.FloatTensor),
+        }
+
+
+def resolve_eval_dataset(images, masks, mask_suffix, size):
+    """Return the dataset ``--images`` and ``--masks`` name.
+
+    Two directories keep the current ``BasicDataset`` pairing. One image
+    file and one mask file compare that named pair. One image file and a
+    mask directory find ``<image-stem><mask-suffix>.*``. A directory of
+    images with one mask file stops with an error that names both paths.
+    """
+    images_path = require_existing(images, "Image")
+    masks_path = require_existing(masks, "Mask")
+
+    if images_path.is_dir() and masks_path.is_dir():
+        require_dir(images_path, "Image")
+        require_dir(masks_path, "Mask")
+        return BasicDataset(
+            imgs_dir=str(images_path),
+            masks_dir=str(masks_path),
+            mask_suffix=mask_suffix,
+            size=size,
+        )
+
+    if images_path.is_dir() and masks_path.is_file():
+        raise SystemExit(
+            f"--images is a directory ({images_path}) and --masks is one file "
+            f"({masks_path}). One mask file is not a pairing for a directory "
+            "of images."
+        )
+
+    if images_path.is_file() and masks_path.is_file():
+        require_supported_image(images_path)
+        require_supported_mask(masks_path)
+        return NamedPairDataset(images_path, masks_path, size)
+
+    if images_path.is_file() and masks_path.is_dir():
+        require_supported_image(images_path)
+        mask_path = find_mask_in_directory(images_path, masks_path, mask_suffix)
+        return NamedPairDataset(images_path, mask_path, size)
+
+    raise SystemExit(
+        f"Image path {images_path} and mask path {masks_path} must each be "
+        "a file or a directory."
+    )
+
+
 def main(argv=None):
     args = parse_args(argv)
     if not 0.0 < args.threshold < 1.0:
         raise SystemExit("--threshold must be between 0 and 1")
-    require_dir(args.images, "Image")
-    require_dir(args.masks, "Mask")
     device = resolve_device(args.device)
     checkpoint = load_checkpoint(args.checkpoint, device)
     trained_size = int(checkpoint.get("image_size", 256))
@@ -155,11 +301,8 @@ def main(argv=None):
             f"checkpoint image_size is {trained_size}; scoring at size {size}."
         )
 
-    dataset = BasicDataset(
-        imgs_dir=args.images,
-        masks_dir=args.masks,
-        mask_suffix=args.mask_suffix,
-        size=size,
+    dataset = resolve_eval_dataset(
+        args.images, args.masks, args.mask_suffix, size
     )
     if len(dataset) == 0:
         raise SystemExit(f"No images found in {args.images}")
