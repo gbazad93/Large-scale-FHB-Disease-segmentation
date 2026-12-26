@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones M1–M10, M12, M13, M14, M15, M16, M17, M18, M19, M20, and M21 are in this repository. Each entry links the milestone to the GitHub issue that named it. The text restates files and limits this tree already documents. It does not add a loss, an overlap score, a pixel share, an image count, a contact, or a license.
+Milestones M1–M10, M12, M13, M14, M15, M16, M17, M18, M19, M20, M21, and M22 are in this repository. Each entry links the milestone to the GitHub issue that named it. The text restates files and limits this tree already documents. It does not add a loss, an overlap score, a pixel share, an image count, a contact, or a license.
 
 ## Shipped
 
@@ -123,6 +123,12 @@ Milestones M1–M10, M12, M13, M14, M15, M16, M17, M18, M19, M20, and M21 are in
 [#41](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/41) — [M21] Let evaluate.py compare one image with its paired mask
 
 `evaluate.py` accepts directories for `--images` and `--masks`, as it did before, and still pairs those files by image id and `--mask-suffix` (default `_mask`). `--images` also accepts one image file. `--masks` accepts one mask file, or a directory when `--images` is one file. Supported image suffixes, case-insensitive, are `.jpg`, `.jpeg`, `.png`, `.bmp`, `.tif`, and `.tiff`. A mask file must use a suffix the current loader can read for the sample masks. One named pair uses the mask file the caller named and does not search elsewhere. One image file and a mask directory find `<image-stem><mask-suffix>.*`. If none or more than one mask matches, the command stops with an error that names the image id and the matches. A directory of images with one mask file stops with an error that names both paths. An existing file with an unsupported suffix stops with an error that names the path. A missing path stops with an error that names the path. `--csv` keeps working for a single pair. The CSV, when requested, has one row per mask channel, `files` is 1, and the columns stay `channel`, `files`, `size`, `threshold`, `model`, `mask_pixels`, `predicted_pixels`, `dice`, and `iou`. The command does not add a metric it does not already print. It does not label a channel as diseased. [`docs/quickstart.md`](docs/quickstart.md) documents the single-pair form.
+
+### M22. Optional validation loss during training
+
+[#43](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/43) — [M22] Optional validation loss during training
+
+`train.py` accepts optional `--val-images` and `--val-masks`. Both default to unset. If neither is set, the command keeps the current printed lines, checkpoint, and `--csv` columns (`epoch`, `epochs`, `mean_loss`, `files`, `size`, `model`, `pretrained_encoder`, `augment`). If only one of the two flags is set, the command stops with an error that names the missing flag. If both are set, each must be an existing directory. A missing path stops with an error that names the path. Validation files are paired with the same `--mask-suffix` rule as training (default `_mask`). After each training epoch, the command evaluates the model on the validation pairs with no gradient update and without `--augment`, and prints `val_loss` for that epoch in the same six-decimal style as `mean_loss`. `val_loss` is the mean `BCEWithLogitsLoss` on the validation files. It is not an accuracy, Dice, IoU, or a benchmark result. When the validation directories are set and `--csv` is set, the file adds a `val_loss` column after `mean_loss`. When the validation directories are not set, the CSV columns stay unchanged. The command does not split the five sample pairs. Reusing the shipped sample folders as validation directories only shows that the path runs. That reuse is not a held-out result. [`docs/quickstart.md`](docs/quickstart.md) documents the flags.
 
 ## Open next steps
 
