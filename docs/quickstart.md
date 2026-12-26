@@ -40,6 +40,16 @@ python train.py --epochs 1 --size 128 --no-pretrained --csv checkpoints/train.cs
 
 With `--csv`, the command also writes one row per epoch to that path, in epoch order, after training finishes. The columns, in order, are `epoch`, `epochs`, `mean_loss`, `files`, `size`, `model`, `pretrained_encoder`, and `augment`. `mean_loss` uses six decimal places, the same text the command prints on the `epoch N/M  mean_loss ...` line. `files`, `size`, and `model` repeat the values from the printed `training files:` and `device: ... size: ... model: ...` lines. `pretrained_encoder` is the boolean printed as `pretrained_encoder:` (`True` or `False`). `augment` is `True` only when `--augment` was passed, and `False` otherwise. The parent directory of the path is created when it is missing. If the path cannot be written, the command stops with an error after those lines are printed, and the printed numbers stay as they are. The file records this run's mean training objective on the files it was given. It is not a validation score, an accuracy, or a benchmark result. The CSV does not add a metric the command does not already print.
 
+`--val-images` and `--val-masks` are optional. Both default to unset. Omit both flags and the command keeps the printed lines, the checkpoint, and the `--csv` columns above. If only one of the two flags is set, the command stops with an error that names the missing flag. If both are set, each path must be an existing directory. A missing path stops with an error that names the path. Validation files are paired with the same `--mask-suffix` rule as training (default `_mask`). This command does not split the five sample pairs.
+
+```
+python train.py --epochs 1 --size 128 --no-pretrained --val-images dataset/images --val-masks dataset/annotations
+```
+
+After each training epoch, the command evaluates the model on the validation pairs with no gradient update and without `--augment`. It prints one `val_loss` value for that epoch, using six decimal places, the same text style as `mean_loss`. `val_loss` is the mean `BCEWithLogitsLoss` on the validation files for that epoch. It is not an accuracy, Dice, IoU, or a benchmark result. Pointing those flags at the shipped sample folders only shows that the path runs. Reusing the training files is not a held-out result.
+
+When both validation directories are set and `--csv` is set, the file adds a `val_loss` column after `mean_loss`. The columns, in order, are then `epoch`, `epochs`, `mean_loss`, `val_loss`, `files`, `size`, `model`, `pretrained_encoder`, and `augment`. When the validation directories are not set, the CSV columns stay as listed above.
+
 ## 3. Evaluate
 
 ```
