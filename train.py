@@ -8,10 +8,19 @@ the training objective on the files in ``--images`` and ``--masks``.
 rotations, and color jitter while training. The geometric map is shared by
 the image and the mask. Color jitter changes the image only.
 
+``--val-images`` and ``--val-masks`` are optional and default to unset. When
+both are set, each epoch also prints ``val_loss``, the mean
+``BCEWithLogitsLoss`` on those validation pairs. Validation runs in
+evaluation mode, with no gradient update and without ``--augment``. That
+value is not an accuracy, Dice, IoU, or a benchmark result. This command
+does not split the training pairs.
+
 ``--csv PATH`` also writes one row per epoch to a CSV file. Omit the flag
-and the command only prints the lines. The file records this run's mean
-training objective on the files it was given. It is not a validation score,
-an accuracy, or a benchmark result.
+and the command only prints the lines. Without the validation directories,
+the file records this run's mean training objective on the files it was
+given. It is not a validation score, an accuracy, or a benchmark result.
+When both validation directories are set, the file also includes
+``val_loss``.
 
 Run from the repository root:
 
@@ -76,6 +85,25 @@ def parse_args(argv=None):
         default="_mask",
         help="Text between the image id and the mask extension.",
     )
+    parser.add_argument(
+        "--val-images",
+        default=None,
+        metavar="DIR",
+        help=(
+            "Optional directory of validation field images. Default is unset. "
+            "Requires --val-masks. Pairing uses the same --mask-suffix rule "
+            "as training. This command does not split the training pairs."
+        ),
+    )
+    parser.add_argument(
+        "--val-masks",
+        default=None,
+        metavar="DIR",
+        help=(
+            "Optional directory of validation masks paired by filename id. "
+            "Default is unset. Requires --val-images."
+        ),
+    )
     parser.add_argument("--epochs", type=int, default=3, help="Training epochs.")
     parser.add_argument("--batch-size", type=int, default=1)
     parser.add_argument("--lr", type=float, default=1e-4, help="Adam learning rate.")
@@ -102,7 +130,8 @@ def parse_args(argv=None):
         help=(
             "Apply training-time flips, 90-degree rotations, and color jitter. "
             "Off by default. Flips and rotations use one nearest-neighbor map "
-            "on the image and the mask. Color jitter changes the image only."
+            "on the image and the mask. Color jitter changes the image only. "
+            "Validation, when requested, does not use --augment."
         ),
     )
     parser.add_argument(
@@ -135,16 +164,20 @@ def parse_args(argv=None):
         metavar="PATH",
         help=(
             "Also write one row per epoch to this CSV file. "
-            "Columns are epoch, epochs, mean_loss, files, size, model, "
-            "pretrained_encoder, and augment. mean_loss uses the same "
-            "six-decimal text the command prints. files, size, and model "
-            "repeat the printed training-files and device lines. "
-            "pretrained_encoder is the boolean printed as pretrained_encoder. "
-            "augment is true only when --augment was passed. The parent "
-            "directory is created if it is missing. Omit this flag to print "
-            "the lines only. The file records this run's mean training "
-            "objective on the files it was given. It is not a validation "
-            "score, an accuracy, or a benchmark result."
+            "Without --val-images and --val-masks, columns are epoch, epochs, "
+            "mean_loss, files, size, model, pretrained_encoder, and augment. "
+            "When both validation directories are set, val_loss is added after "
+            "mean_loss. mean_loss and val_loss use the same six-decimal text "
+            "the command prints. files, size, and model repeat the printed "
+            "training-files and device lines. pretrained_encoder is the boolean "
+            "printed as pretrained_encoder. augment is true only when --augment "
+            "was passed. The parent directory is created if it is missing. Omit "
+            "this flag to print the lines only. Without the validation "
+            "directories, the file records this run's mean training objective "
+            "on the files it was given. It is not a validation score, an "
+            "accuracy, or a benchmark result. With the validation directories, "
+            "val_loss is the mean BCEWithLogitsLoss on those files. It is not "
+            "an accuracy, Dice, IoU, or a benchmark result."
         ),
     )
     return parser.parse_args(argv)
@@ -167,27 +200,44 @@ CSV_FIELDNAMES = (
     "augment",
 )
 
+CSV_FIELDNAMES_WITH_VAL = (
+    "epoch",
+    "epochs",
+    "mean_loss",
+    "val_loss",
+    "files",
+    "size",
+    "model",
+    "pretrained_encoder",
+    "augment",
+)
 
-def write_train_csv(path, rows):
+
+def write_train_csv(path, rows, fieldnames=CSV_FIELDNAMES):
     """Write one training-loss row per epoch to ``path``.
 
-    Columns are ``epoch``, ``epochs``, ``mean_loss``, ``files``, ``size``,
-    ``model``, ``pretrained_encoder``, and ``augment``, in that order. One
-    row per epoch, in epoch order. ``mean_loss`` is the same six-decimal
-    text the command prints. ``files``, ``size``, and ``model`` repeat the
-    values from the printed training-files and device lines.
+    Without validation directories, columns are ``epoch``, ``epochs``,
+    ``mean_loss``, ``files``, ``size``, ``model``, ``pretrained_encoder``,
+    and ``augment``, in that order. When validation directories are set,
+    ``val_loss`` is added after ``mean_loss``. One row per epoch, in epoch
+    order. ``mean_loss`` and ``val_loss`` are the same six-decimal text the
+    command prints. ``files``, ``size``, and ``model`` repeat the values
+    from the printed training-files and device lines.
     ``pretrained_encoder`` is the boolean printed as ``pretrained_encoder:``.
     ``augment`` is true only when ``--augment`` was passed. The parent
     directory is created when it is missing. This does not train again and
-    does not add a metric the command does not already print. The file
-    records this run's mean training objective on the files it was given.
-    It is not a validation score, an accuracy, or a benchmark result.
+    does not add a metric the command does not already print. Without the
+    validation directories, the file records this run's mean training
+    objective on the files it was given. It is not a validation score, an
+    accuracy, or a benchmark result. With the validation directories,
+    ``val_loss`` is the mean ``BCEWithLogitsLoss`` on those files. It is
+    not an accuracy, Dice, IoU, or a benchmark result.
     """
     destination = Path(path)
     try:
         destination.parent.mkdir(parents=True, exist_ok=True)
         with destination.open("w", newline="", encoding="utf-8") as handle:
-            writer = csv.DictWriter(handle, fieldnames=CSV_FIELDNAMES)
+            writer = csv.DictWriter(handle, fieldnames=fieldnames)
             writer.writeheader()
             writer.writerows(rows)
     except OSError as exc:
@@ -206,6 +256,55 @@ def maybe_augment(images, masks, enabled, generator):
     return augment_batch(images, masks, generator)
 
 
+def require_validation_dirs(val_images, val_masks):
+    """Return the two validation directories, or ``(None, None)`` when unset.
+
+    Both flags default to unset. If only one is set, stop and name the
+    missing flag. If both are set, each path must be an existing directory.
+    A missing path stops with an error that names the path.
+    """
+    images_set = val_images is not None
+    masks_set = val_masks is not None
+    if not images_set and not masks_set:
+        return None, None
+    if images_set and not masks_set:
+        raise SystemExit("--val-masks is required when --val-images is set")
+    if masks_set and not images_set:
+        raise SystemExit("--val-images is required when --val-masks is set")
+    require_dir(val_images, "Validation image")
+    require_dir(val_masks, "Validation mask")
+    return val_images, val_masks
+
+
+def mean_objective(model, loader, criterion, device, n_class):
+    """Mean ``BCEWithLogitsLoss`` over the files in ``loader``.
+
+    The model is left in its current mode. Callers that need evaluation
+    mode set it before this function. No optimizer step is taken here.
+    """
+    total = 0.0
+    count = 0
+    for batch in loader:
+        images = imagenet_normalize(batch["image"].to(device))
+        masks = batch["mask"].to(device)
+        if masks.ndim != 4 or masks.shape[1] != n_class:
+            raise SystemExit(
+                f"mask shape {tuple(masks.shape)} does not match n_class={n_class}"
+            )
+        logits = model(images)
+        if logits.shape[-2:] != images.shape[-2:]:
+            raise SystemExit(
+                f"model spatial size {tuple(logits.shape)} does not match "
+                f"input {tuple(images.shape)}"
+            )
+        loss = criterion(logits, masks)
+        total += float(loss.item()) * images.shape[0]
+        count += images.shape[0]
+    if count == 0:
+        raise SystemExit("No validation files found")
+    return total / count
+
+
 def main(argv=None):
     args = parse_args(argv)
     if args.epochs < 1:
@@ -215,6 +314,7 @@ def main(argv=None):
     size = check_size(args.size)
     require_dir(args.images, "Image")
     require_dir(args.masks, "Mask")
+    val_images, val_masks = require_validation_dirs(args.val_images, args.val_masks)
     device = resolve_device(args.device)
     set_seed(args.seed)
     aug_generator = None
@@ -231,6 +331,18 @@ def main(argv=None):
     if len(dataset) == 0:
         raise SystemExit(f"No images found in {args.images}")
 
+    val_dataset = None
+    val_loader = None
+    if val_images is not None:
+        val_dataset = BasicDataset(
+            imgs_dir=val_images,
+            masks_dir=val_masks,
+            mask_suffix=args.mask_suffix,
+            size=size,
+        )
+        if len(val_dataset) == 0:
+            raise SystemExit(f"No images found in {val_images}")
+
     generator = torch.Generator()
     generator.manual_seed(args.seed)
     loader = DataLoader(
@@ -240,6 +352,13 @@ def main(argv=None):
         num_workers=args.num_workers,
         generator=generator,
     )
+    if val_dataset is not None:
+        val_loader = DataLoader(
+            val_dataset,
+            batch_size=args.batch_size,
+            shuffle=False,
+            num_workers=args.num_workers,
+        )
 
     n_class = int(dataset[0]["mask"].shape[0])
     model = ResNetUNet(
@@ -249,6 +368,8 @@ def main(argv=None):
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
 
     print(f"training files: {len(dataset)}")
+    if val_dataset is not None:
+        print(f"validation files: {len(val_dataset)}")
     print(
         f"device: {device}  size: {size}  epochs: {args.epochs}  "
         f"batch_size: {args.batch_size}  model: {args.model}  "
@@ -268,9 +389,18 @@ def main(argv=None):
         print(
             "loss below is the mean training objective on these files for each epoch."
         )
+    if val_dataset is not None:
+        print(
+            "val_loss below is the mean BCEWithLogitsLoss on the validation "
+            "files for each epoch. It is not an accuracy, Dice, IoU, or a "
+            "benchmark result."
+        )
 
     model.train()
     epoch_rows = []
+    csv_fieldnames = (
+        CSV_FIELDNAMES_WITH_VAL if val_loader is not None else CSV_FIELDNAMES
+    )
     for epoch in range(1, args.epochs + 1):
         total = 0.0
         count = 0
@@ -300,19 +430,36 @@ def main(argv=None):
         if not math.isfinite(mean_loss):
             raise SystemExit(f"epoch {epoch} mean loss is not finite ({mean_loss}).")
         loss_text = f"{mean_loss:.6f}"
-        print(f"epoch {epoch}/{args.epochs}  mean_loss {loss_text}")
-        epoch_rows.append(
-            {
-                "epoch": epoch,
-                "epochs": args.epochs,
-                "mean_loss": loss_text,
-                "files": len(dataset),
-                "size": size,
-                "model": args.model,
-                "pretrained_encoder": args.pretrained,
-                "augment": args.augment,
-            }
-        )
+        row = {
+            "epoch": epoch,
+            "epochs": args.epochs,
+            "mean_loss": loss_text,
+            "files": len(dataset),
+            "size": size,
+            "model": args.model,
+            "pretrained_encoder": args.pretrained,
+            "augment": args.augment,
+        }
+        if val_loader is None:
+            print(f"epoch {epoch}/{args.epochs}  mean_loss {loss_text}")
+        else:
+            model.eval()
+            with torch.no_grad():
+                val_loss = mean_objective(
+                    model, val_loader, criterion, device, n_class
+                )
+            model.train()
+            if not math.isfinite(val_loss):
+                raise SystemExit(
+                    f"epoch {epoch} validation loss is not finite ({val_loss})."
+                )
+            val_text = f"{val_loss:.6f}"
+            print(
+                f"epoch {epoch}/{args.epochs}  mean_loss {loss_text}  "
+                f"val_loss {val_text}"
+            )
+            row["val_loss"] = val_text
+        epoch_rows.append(row)
 
     destination = save_checkpoint(
         args.output,
@@ -326,7 +473,7 @@ def main(argv=None):
     )
     print(f"wrote {destination}")
     if args.csv is not None:
-        write_train_csv(args.csv, epoch_rows)
+        write_train_csv(args.csv, epoch_rows, csv_fieldnames)
     return 0
 
 
