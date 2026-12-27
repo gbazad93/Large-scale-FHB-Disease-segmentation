@@ -15,6 +15,12 @@ evaluation mode, with no gradient update and without ``--augment``. That
 value is not an accuracy, Dice, IoU, or a benchmark result. This command
 does not split the training pairs.
 
+``--save-best PATH`` is optional and defaults to unset. It requires both
+validation directories. After each epoch, when that epoch's ``val_loss`` is
+strictly lower than the lowest seen so far, the command saves that epoch's
+weights to ``PATH`` in the same checkpoint format as ``--output``. A later
+tie keeps the earlier epoch. ``--output`` still receives the final epoch.
+
 ``--csv PATH`` also writes one row per epoch to a CSV file. Omit the flag
 and the command only prints the lines. Without the validation directories,
 the file records this run's mean training objective on the files it was
@@ -29,6 +35,7 @@ Run from the repository root:
     python train.py --model resnet34 --epochs 1 --size 128 --no-pretrained
     python train.py --epochs 1 --size 128 --no-pretrained --augment
     python train.py --epochs 1 --size 128 --no-pretrained --csv checkpoints/train.csv
+    python train.py --epochs 1 --size 128 --no-pretrained --val-images dataset/images --val-masks dataset/annotations --save-best checkpoints/best.pt
 """
 
 import argparse
@@ -138,6 +145,22 @@ def parse_args(argv=None):
         "--output",
         default=str(REPO_ROOT / "checkpoints" / "sample_resnet18_unet.pt"),
         help="Checkpoint path written at the end of training.",
+    )
+    parser.add_argument(
+        "--save-best",
+        default=None,
+        metavar="PATH",
+        help=(
+            "Optional path for the checkpoint from the epoch with the lowest "
+            "validation loss. Default is unset. Requires both --val-images "
+            "and --val-masks. After each epoch, when that epoch's val_loss is "
+            "strictly lower than the lowest seen so far, the weights from that "
+            "epoch are saved to PATH in the same checkpoint format as --output. "
+            "A later tie keeps the earlier epoch. --output still receives the "
+            "final epoch. PATH must not resolve to the same file as --output. "
+            "val_loss is the mean BCEWithLogitsLoss on the validation files. "
+            "It is not an accuracy, Dice, IoU, or a benchmark result."
+        ),
     )
     parser.add_argument(
         "--model",
@@ -276,6 +299,48 @@ def require_validation_dirs(val_images, val_masks):
     return val_images, val_masks
 
 
+def require_save_best(save_best, output, val_images, val_masks):
+    """Return ``save_best`` unchanged, or ``None`` when the flag is unset.
+
+    ``--save-best`` requires both validation directories. ``PATH`` must not
+    resolve to the same file as ``--output``.
+    """
+    if save_best is None:
+        return None
+    if val_images is None or val_masks is None:
+        raise SystemExit(
+            "--save-best requires both validation directories"
+        )
+    if Path(save_best).resolve() == Path(output).resolve():
+        raise SystemExit(
+            "--save-best and --output resolve to the same path"
+        )
+    return save_best
+
+
+def is_strictly_lower_val_loss(val_loss, best_val_loss):
+    """True when ``val_loss`` is strictly lower than the lowest seen so far.
+
+    The first epoch has no previous lowest value, so it is saved. A later
+    tie keeps the earlier epoch.
+    """
+    return best_val_loss is None or val_loss < best_val_loss
+
+
+def checkpoint_kwargs(args, n_class, size, epochs_trained):
+    """Keyword arguments shared by the ``--output`` and ``--save-best`` files."""
+    return {
+        "n_class": n_class,
+        "image_size": size,
+        "epochs_trained": epochs_trained,
+        "encoder_weights": (
+            encoder_weights_name(args.model) if args.pretrained else None
+        ),
+        "backbone": args.model,
+        "mask_suffix": args.mask_suffix,
+    }
+
+
 def mean_objective(model, loader, criterion, device, n_class):
     """Mean ``BCEWithLogitsLoss`` over the files in ``loader``.
 
@@ -314,6 +379,9 @@ def main(argv=None):
     size = check_size(args.size)
     require_dir(args.images, "Image")
     require_dir(args.masks, "Mask")
+    save_best = require_save_best(
+        args.save_best, args.output, args.val_images, args.val_masks
+    )
     val_images, val_masks = require_validation_dirs(args.val_images, args.val_masks)
     device = resolve_device(args.device)
     set_seed(args.seed)
@@ -398,6 +466,9 @@ def main(argv=None):
 
     model.train()
     epoch_rows = []
+    best_val_loss = None
+    best_epoch = None
+    best_destination = None
     csv_fieldnames = (
         CSV_FIELDNAMES_WITH_VAL if val_loader is not None else CSV_FIELDNAMES
     )
@@ -459,19 +530,29 @@ def main(argv=None):
                 f"val_loss {val_text}"
             )
             row["val_loss"] = val_text
+            if save_best is not None and is_strictly_lower_val_loss(
+                val_loss, best_val_loss
+            ):
+                best_val_loss = val_loss
+                best_epoch = epoch
+                best_destination = save_checkpoint(
+                    save_best,
+                    model,
+                    **checkpoint_kwargs(args, n_class, size, epoch),
+                )
         epoch_rows.append(row)
 
     destination = save_checkpoint(
         args.output,
         model,
-        n_class=n_class,
-        image_size=size,
-        epochs_trained=args.epochs,
-        encoder_weights=encoder_weights_name(args.model) if args.pretrained else None,
-        backbone=args.model,
-        mask_suffix=args.mask_suffix,
+        **checkpoint_kwargs(args, n_class, size, args.epochs),
     )
     print(f"wrote {destination}")
+    if save_best is not None:
+        print(
+            f"saved best validation checkpoint from epoch {best_epoch} "
+            f"to {best_destination}"
+        )
     if args.csv is not None:
         write_train_csv(args.csv, epoch_rows, csv_fieldnames)
     return 0

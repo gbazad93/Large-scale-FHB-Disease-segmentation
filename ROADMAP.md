@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones M1–M10, M12, M13, M14, M15, M16, M17, M18, M19, M20, M21, and M22 are in this repository. Each entry links the milestone to the GitHub issue that named it. The text restates files and limits this tree already documents. It does not add a loss, an overlap score, a pixel share, an image count, a contact, or a license.
+Milestones M1–M10, M12, M13, M14, M15, M16, M17, M18, M19, M20, M21, M22, and M23 are in this repository. Each entry links the milestone to the GitHub issue that named it. The text restates files and limits this tree already documents. It does not add a loss, an overlap score, a pixel share, an image count, a contact, or a license.
 
 ## Shipped
 
@@ -129,6 +129,12 @@ Milestones M1–M10, M12, M13, M14, M15, M16, M17, M18, M19, M20, M21, and M22 a
 [#43](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/43) — [M22] Optional validation loss during training
 
 `train.py` accepts optional `--val-images` and `--val-masks`. Both default to unset. If neither is set, the command keeps the current printed lines, checkpoint, and `--csv` columns (`epoch`, `epochs`, `mean_loss`, `files`, `size`, `model`, `pretrained_encoder`, `augment`). If only one of the two flags is set, the command stops with an error that names the missing flag. If both are set, each must be an existing directory. A missing path stops with an error that names the path. Validation files are paired with the same `--mask-suffix` rule as training (default `_mask`). After each training epoch, the command evaluates the model on the validation pairs with no gradient update and without `--augment`, and prints `val_loss` for that epoch in the same six-decimal style as `mean_loss`. `val_loss` is the mean `BCEWithLogitsLoss` on the validation files. It is not an accuracy, Dice, IoU, or a benchmark result. When the validation directories are set and `--csv` is set, the file adds a `val_loss` column after `mean_loss`. When the validation directories are not set, the CSV columns stay unchanged. The command does not split the five sample pairs. Reusing the shipped sample folders as validation directories only shows that the path runs. That reuse is not a held-out result. [`docs/quickstart.md`](docs/quickstart.md) documents the flags.
+
+### M23. Optional checkpoint from the lowest validation loss
+
+[#45](https://github.com/gbazad93/Large-scale-FHB-Disease-segmentation/issues/45) — [M23] Optional checkpoint from the lowest validation loss
+
+`train.py` accepts optional `--save-best PATH`. Default is unset. If the flag is unset, the command keeps the current printed lines, the final checkpoint at `--output`, and the `--csv` columns. If `--save-best` is set and either `--val-images` or `--val-masks` is unset, the command stops with an error that says `--save-best` requires both validation directories. If `--save-best` is set and both validation directories are set, after each epoch the command compares that epoch's `val_loss` with the lowest `val_loss` seen so far. When the current `val_loss` is strictly lower, it saves that epoch's model weights to `PATH`, using the same checkpoint format as `--output`. If a later epoch ties the lowest `val_loss`, the earlier epoch's checkpoint is kept. `--output` still receives the weights from the final epoch. If `--save-best` resolves to the same path as `--output`, the command stops with an error that names both flags. After training, when `--save-best` was used, the command prints one line naming the epoch whose weights were saved to `PATH`. `val_loss` remains the mean `BCEWithLogitsLoss` on the validation files. It is not an accuracy, Dice, IoU, or a benchmark result. The command does not split the five sample pairs. Reusing the shipped sample folders as validation directories only shows that the path runs. That reuse is not a held-out result. [`docs/quickstart.md`](docs/quickstart.md) documents the flag.
 
 ## Open next steps
 
