@@ -50,6 +50,16 @@ After each training epoch, the command evaluates the model on the validation pai
 
 When both validation directories are set and `--csv` is set, the file adds a `val_loss` column after `mean_loss`. The columns, in order, are then `epoch`, `epochs`, `mean_loss`, `val_loss`, `files`, `size`, `model`, `pretrained_encoder`, and `augment`. When the validation directories are not set, the CSV columns stay as listed above.
 
+`--save-best` is optional. Default is unset. Omit the flag and the command keeps the printed lines, the final checkpoint at `--output`, and the `--csv` columns above. If `--save-best` is set and either `--val-images` or `--val-masks` is unset, the command stops with an error that says `--save-best` requires both validation directories. If `--save-best` resolves to the same path as `--output`, the command stops with an error that names both flags.
+
+When `--save-best` is set and both validation directories are set, after each epoch the command compares that epoch's `val_loss` with the lowest `val_loss` seen so far. When the current `val_loss` is strictly lower, it saves that epoch's model weights to the `--save-best` path, using the same checkpoint format as `--output`. If a later epoch ties the lowest `val_loss`, the earlier epoch's checkpoint is kept. `--output` still receives the weights from the final epoch.
+
+```
+python train.py --epochs 1 --size 128 --no-pretrained --val-images dataset/images --val-masks dataset/annotations --output checkpoints/sample_resnet18_unet.pt --save-best checkpoints/sample_resnet18_unet_best.pt
+```
+
+After training, the command prints one line naming the epoch whose weights were saved to the `--save-best` path. `val_loss` remains the mean `BCEWithLogitsLoss` on the validation files. It is not an accuracy, Dice, IoU, or a benchmark result. Pointing the validation directories at the shipped sample folders only shows that the path runs. Reusing the training files is not a held-out result. This command does not split the five sample pairs.
+
 ## 3. Evaluate
 
 ```
