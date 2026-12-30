@@ -19,7 +19,18 @@ does not split the training pairs.
 validation directories. After each epoch, when that epoch's ``val_loss`` is
 strictly lower than the lowest seen so far, the command saves that epoch's
 weights to ``PATH`` in the same checkpoint format as ``--output``. A later
-tie keeps the earlier epoch. ``--output`` still receives the final epoch.
+tie keeps the earlier epoch. ``--output`` still receives the last epoch
+that ran.
+
+``--early-stopping-patience N`` is optional and defaults to unset. It
+requires both validation directories. ``N`` is an integer greater than or
+equal to 1. After each epoch, the command compares that epoch's
+``val_loss`` with the lowest ``val_loss`` seen so far, using the same
+strict comparison as ``--save-best``: a later tie is not an improvement.
+Consecutive epochs whose ``val_loss`` is not strictly lower increment a
+count. A strictly lower epoch resets that count. Training stops when the
+count reaches ``N``, or when ``--epochs`` is reached, whichever comes
+first. ``--output`` receives the weights from the last epoch that ran.
 
 ``--csv PATH`` also writes one row per epoch to a CSV file. Omit the flag
 and the command only prints the lines. Without the validation directories,
@@ -36,6 +47,7 @@ Run from the repository root:
     python train.py --epochs 1 --size 128 --no-pretrained --augment
     python train.py --epochs 1 --size 128 --no-pretrained --csv checkpoints/train.csv
     python train.py --epochs 1 --size 128 --no-pretrained --val-images dataset/images --val-masks dataset/annotations --save-best checkpoints/best.pt
+    python train.py --epochs 1 --size 128 --no-pretrained --val-images dataset/images --val-masks dataset/annotations --early-stopping-patience 1
 """
 
 import argparse
@@ -157,9 +169,30 @@ def parse_args(argv=None):
             "strictly lower than the lowest seen so far, the weights from that "
             "epoch are saved to PATH in the same checkpoint format as --output. "
             "A later tie keeps the earlier epoch. --output still receives the "
-            "final epoch. PATH must not resolve to the same file as --output. "
-            "val_loss is the mean BCEWithLogitsLoss on the validation files. "
-            "It is not an accuracy, Dice, IoU, or a benchmark result."
+            "last epoch that ran. PATH must not resolve to the same file as "
+            "--output. val_loss is the mean BCEWithLogitsLoss on the "
+            "validation files. It is not an accuracy, Dice, IoU, or a "
+            "benchmark result."
+        ),
+    )
+    parser.add_argument(
+        "--early-stopping-patience",
+        default=None,
+        type=parse_early_stopping_patience,
+        metavar="N",
+        help=(
+            "Optional patience for early stopping on validation loss. "
+            "Default is unset. Requires both --val-images and --val-masks. "
+            "N must be an integer greater than or equal to 1. After each "
+            "epoch, val_loss is compared with the lowest val_loss seen so "
+            "far, using the same strict comparison as --save-best: a later "
+            "tie is not an improvement. Consecutive epochs whose val_loss is "
+            "not strictly lower increment a count. A strictly lower epoch "
+            "resets that count. Training stops when the count reaches N, or "
+            "when --epochs is reached, whichever comes first. --output "
+            "receives the weights from the last epoch that ran. val_loss is "
+            "the mean BCEWithLogitsLoss on the validation files. It is not "
+            "an accuracy, Dice, IoU, or a benchmark result."
         ),
     )
     parser.add_argument(
@@ -327,6 +360,56 @@ def is_strictly_lower_val_loss(val_loss, best_val_loss):
     return best_val_loss is None or val_loss < best_val_loss
 
 
+def parse_early_stopping_patience(value):
+    """Parse ``--early-stopping-patience``. The value must be an integer."""
+    try:
+        return int(value)
+    except (TypeError, ValueError) as exc:
+        raise argparse.ArgumentTypeError(
+            "--early-stopping-patience must be an integer greater than or "
+            "equal to 1"
+        ) from exc
+
+
+def require_early_stopping_patience(patience, val_images, val_masks):
+    """Return ``patience`` unchanged, or ``None`` when the flag is unset.
+
+    ``N`` must be an integer greater than or equal to 1.
+    ``--early-stopping-patience`` requires both validation directories.
+    """
+    if patience is None:
+        return None
+    if patience < 1:
+        raise SystemExit(
+            "--early-stopping-patience must be an integer greater than or "
+            "equal to 1"
+        )
+    if val_images is None or val_masks is None:
+        raise SystemExit(
+            "--early-stopping-patience requires both validation directories"
+        )
+    return patience
+
+
+def update_early_stopping(val_loss, best_val_loss, epochs_without_improvement, patience):
+    """Update the best validation loss and the patience counter.
+
+    Uses the same strict comparison as ``--save-best``: a later tie is not
+    an improvement, and the earlier epoch stays the best. Consecutive
+    epochs whose ``val_loss`` is not strictly lower than the best so far
+    increment ``epochs_without_improvement``. A strictly lower epoch
+    resets that count to 0. Training should stop when the count reaches
+    ``patience``.
+    """
+    if is_strictly_lower_val_loss(val_loss, best_val_loss):
+        return val_loss, 0, False
+    epochs_without_improvement += 1
+    should_stop = (
+        patience is not None and epochs_without_improvement >= patience
+    )
+    return best_val_loss, epochs_without_improvement, should_stop
+
+
 def checkpoint_kwargs(args, n_class, size, epochs_trained):
     """Keyword arguments shared by the ``--output`` and ``--save-best`` files."""
     return {
@@ -381,6 +464,9 @@ def main(argv=None):
     require_dir(args.masks, "Mask")
     save_best = require_save_best(
         args.save_best, args.output, args.val_images, args.val_masks
+    )
+    early_stopping_patience = require_early_stopping_patience(
+        args.early_stopping_patience, args.val_images, args.val_masks
     )
     val_images, val_masks = require_validation_dirs(args.val_images, args.val_masks)
     device = resolve_device(args.device)
@@ -469,6 +555,9 @@ def main(argv=None):
     best_val_loss = None
     best_epoch = None
     best_destination = None
+    epochs_without_improvement = 0
+    last_epoch = 0
+    stopped_early = False
     csv_fieldnames = (
         CSV_FIELDNAMES_WITH_VAL if val_loader is not None else CSV_FIELDNAMES
     )
@@ -500,6 +589,7 @@ def main(argv=None):
         mean_loss = total / count
         if not math.isfinite(mean_loss):
             raise SystemExit(f"epoch {epoch} mean loss is not finite ({mean_loss}).")
+        last_epoch = epoch
         loss_text = f"{mean_loss:.6f}"
         row = {
             "epoch": epoch,
@@ -530,22 +620,40 @@ def main(argv=None):
                 f"val_loss {val_text}"
             )
             row["val_loss"] = val_text
-            if save_best is not None and is_strictly_lower_val_loss(
-                val_loss, best_val_loss
-            ):
+            previous_best = best_val_loss
+            if is_strictly_lower_val_loss(val_loss, previous_best):
                 best_val_loss = val_loss
                 best_epoch = epoch
-                best_destination = save_checkpoint(
-                    save_best,
-                    model,
-                    **checkpoint_kwargs(args, n_class, size, epoch),
+                if save_best is not None:
+                    best_destination = save_checkpoint(
+                        save_best,
+                        model,
+                        **checkpoint_kwargs(args, n_class, size, epoch),
+                    )
+            if early_stopping_patience is not None:
+                (
+                    best_val_loss,
+                    epochs_without_improvement,
+                    stopped_early,
+                ) = update_early_stopping(
+                    val_loss,
+                    previous_best,
+                    epochs_without_improvement,
+                    early_stopping_patience,
                 )
         epoch_rows.append(row)
+        if stopped_early:
+            break
 
+    if stopped_early:
+        print(
+            f"early stopping after epoch {last_epoch} with patience "
+            f"{early_stopping_patience}"
+        )
     destination = save_checkpoint(
         args.output,
         model,
-        **checkpoint_kwargs(args, n_class, size, args.epochs),
+        **checkpoint_kwargs(args, n_class, size, last_epoch),
     )
     print(f"wrote {destination}")
     if save_best is not None:

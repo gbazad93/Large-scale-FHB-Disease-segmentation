@@ -60,6 +60,16 @@ python train.py --epochs 1 --size 128 --no-pretrained --val-images dataset/image
 
 After training, the command prints one line naming the epoch whose weights were saved to the `--save-best` path. `val_loss` remains the mean `BCEWithLogitsLoss` on the validation files. It is not an accuracy, Dice, IoU, or a benchmark result. Pointing the validation directories at the shipped sample folders only shows that the path runs. Reusing the training files is not a held-out result. This command does not split the five sample pairs.
 
+`--early-stopping-patience` is optional. Default is unset. Omit the flag and the command keeps the printed lines, the checkpoints, the `--csv` columns, and the requested number of epochs. `N` must be an integer greater than or equal to 1. A smaller or non-integer value stops with an error that names the flag. If `--early-stopping-patience` is set and either `--val-images` or `--val-masks` is unset, the command stops with an error that says `--early-stopping-patience` requires both validation directories.
+
+When `--early-stopping-patience` is set and both validation directories are set, after each epoch the command compares that epoch's `val_loss` with the lowest `val_loss` seen so far, using the same strict comparison `--save-best` uses: a later tie is not an improvement, and the earlier epoch stays the best. Consecutive epochs whose `val_loss` is not strictly lower than the best so far increment a count. A strictly lower epoch resets that count. Training stops when that count reaches `N`, or when `--epochs` is reached, whichever comes first. The command does not start another epoch after the stop. `--output` receives the weights from the last epoch that actually ran. If `--save-best` is also set, it still keeps the checkpoint from the epoch with the lowest validation loss, and the existing line naming that epoch is still printed. When training stops because the patience count reached `N`, the command prints one line naming the last epoch that ran and the patience value. When training reaches `--epochs` without that stop, it does not print that line.
+
+```
+python train.py --epochs 1 --size 128 --no-pretrained --val-images dataset/images --val-masks dataset/annotations --early-stopping-patience 1
+```
+
+`val_loss` remains the mean `BCEWithLogitsLoss` on the validation files. It is not an accuracy, Dice, IoU, or a benchmark result. Pointing the validation directories at the shipped sample folders only shows that the path runs. Reusing the training files is not a held-out result. This command does not split the five sample pairs.
+
 ## 3. Evaluate
 
 ```
