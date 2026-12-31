@@ -70,6 +70,18 @@ python train.py --epochs 1 --size 128 --no-pretrained --val-images dataset/image
 
 `val_loss` remains the mean `BCEWithLogitsLoss` on the validation files. It is not an accuracy, Dice, IoU, or a benchmark result. Pointing the validation directories at the shipped sample folders only shows that the path runs. Reusing the training files is not a held-out result. This command does not split the five sample pairs.
 
+`--resume` is optional. Default is unset. Omit the flag and the command keeps the current model initialization, printed lines, checkpoints, `--csv` columns, and epoch count. If `PATH` is missing, or the file is not a checkpoint written by `train.py` (a dict with `model_state_dict`), the command stops with an error that names `--resume` and the path.
+
+When `--resume` is set, the command loads `model_state_dict` from that checkpoint into the model before the first epoch. The checkpoint format written by `train.py` stores model weights. It does not store optimizer state. Adam therefore starts with a fresh optimizer state. A resumed run does not continue the previous optimizer trajectory. The loaded weights already include whatever encoder initialization the earlier run used. The command does not download or apply ImageNet-1K encoder weights. If `--pretrained` is also passed, the command stops with an error that says `--resume` already supplies the weights and `--pretrained` cannot be combined with it. `--no-pretrained` may be passed with `--resume`; it does not change the loaded weights.
+
+If the checkpoint records a `backbone`, and that backbone differs from `--model`, the command stops with an error that names both backbones. If the checkpoint does not record a backbone, it is treated as `resnet18`, the same fallback `evaluate.py` and `predict.py` use. If the checkpoint records `n_class`, and it differs from the channel count of the training masks, the command stops with an error that names both counts. If the checkpoint records `image_size`, and `--size` was passed and differs from that stored size, the command stops with an error that names both sizes. If `--size` was not passed, the command uses the stored `image_size` when the checkpoint records one. If it records none, the current `--size` default is kept. `--epochs` is the number of epochs this run trains. The command does not add the checkpoint's `epochs_trained` to it, and it does not skip epochs already stored there.
+
+After training, `--output` receives the weights from the last epoch that ran in this run, in the same checkpoint format as today. `--save-best`, `--early-stopping-patience`, `--augment`, and `--csv` keep their current rules. When `--resume` is set, the command prints one line naming the resume path. When it is unset, that line is not printed.
+
+```
+python train.py --epochs 1 --size 128 --no-pretrained --resume checkpoints/sample_resnet18_unet.pt --output checkpoints/sample_resnet18_unet_resumed.pt
+```
+
 ## 3. Evaluate
 
 ```

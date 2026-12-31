@@ -39,6 +39,15 @@ given. It is not a validation score, an accuracy, or a benchmark result.
 When both validation directories are set, the file also includes
 ``val_loss``.
 
+``--resume PATH`` is optional and defaults to unset. It loads
+``model_state_dict`` from a checkpoint written by ``train.py`` before the
+first epoch. That checkpoint stores model weights. It does not store
+optimizer state, so Adam starts with a fresh optimizer state. When
+``--resume`` is set, ImageNet-1K encoder weights are not downloaded or
+applied. ``--pretrained`` cannot be combined with ``--resume``.
+``--no-pretrained`` may be passed with ``--resume`` and does not change
+the loaded weights. ``--epochs`` is the number of epochs this run trains.
+
 Run from the repository root:
 
     python train.py
@@ -48,12 +57,14 @@ Run from the repository root:
     python train.py --epochs 1 --size 128 --no-pretrained --csv checkpoints/train.csv
     python train.py --epochs 1 --size 128 --no-pretrained --val-images dataset/images --val-masks dataset/annotations --save-best checkpoints/best.pt
     python train.py --epochs 1 --size 128 --no-pretrained --val-images dataset/images --val-masks dataset/annotations --early-stopping-patience 1
+    python train.py --epochs 1 --size 128 --no-pretrained --resume checkpoints/sample_resnet18_unet.pt --output checkpoints/sample_resnet18_unet_resumed.pt
 """
 
 import argparse
 import csv
 import math
 import random
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -75,6 +86,7 @@ from utils.runtime import (
     HelpFormatter,
     check_size,
     imagenet_normalize,
+    load_checkpoint,
     require_dir,
     resolve_device,
     save_checkpoint,
@@ -123,7 +135,12 @@ def parse_args(argv=None):
             "Default is unset. Requires --val-images."
         ),
     )
-    parser.add_argument("--epochs", type=int, default=3, help="Training epochs.")
+    parser.add_argument(
+        "--epochs",
+        type=int,
+        default=3,
+        help="Training epochs for this run.",
+    )
     parser.add_argument("--batch-size", type=int, default=1)
     parser.add_argument("--lr", type=float, default=1e-4, help="Adam learning rate.")
     parser.add_argument(
@@ -206,12 +223,31 @@ def parse_args(argv=None):
     )
     parser.add_argument(
         "--pretrained",
-        action=argparse.BooleanOptionalAction,
+        action=PretrainedAction,
         default=True,
         help=(
             "Initialize the selected encoder from its ImageNet-1K weights. "
             f"The default {DEFAULT_BACKBONE} encoder uses {ENCODER_WEIGHTS_NAME}. "
-            "--no-pretrained leaves every weight random."
+            "--no-pretrained leaves every weight random. "
+            "--pretrained cannot be combined with --resume, because --resume "
+            "already supplies the weights. --no-pretrained may be combined "
+            "with --resume and does not change the loaded weights."
+        ),
+    )
+    parser.add_argument(
+        "--resume",
+        default=None,
+        metavar="PATH",
+        help=(
+            "Optional path to a checkpoint written by train.py. Default is "
+            "unset. Loads model_state_dict from PATH before the first epoch. "
+            "The checkpoint stores model weights. It does not store optimizer "
+            "state, so Adam starts with a fresh optimizer state. When this "
+            "flag is set, ImageNet-1K encoder weights are not downloaded or "
+            "applied. --pretrained cannot be combined with --resume. "
+            "--no-pretrained may be passed with --resume and does not change "
+            "the loaded weights. --epochs is the number of epochs this run "
+            "trains."
         ),
     )
     parser.add_argument(
@@ -236,7 +272,36 @@ def parse_args(argv=None):
             "an accuracy, Dice, IoU, or a benchmark result."
         ),
     )
-    return parser.parse_args(argv)
+    parser.set_defaults(pretrained_passed=False)
+    args = parser.parse_args(argv)
+    args.size_passed = option_was_passed(argv, "--size")
+    return args
+
+
+class PretrainedAction(argparse.BooleanOptionalAction):
+    """BooleanOptionalAction that records whether the flag was passed.
+
+    The parser default stays true, matching the previous ``--pretrained``
+    default. ``pretrained_passed`` is true only when ``--pretrained`` or
+    ``--no-pretrained`` appears, so ``--resume`` can reject an explicit
+    ``--pretrained`` without treating the default as an explicit flag.
+    """
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        super().__call__(parser, namespace, values, option_string)
+        namespace.pretrained_passed = True
+
+
+def option_was_passed(argv, option):
+    """True when ``option`` or ``option=value`` appears in the argument list.
+
+    ``argv`` is the list passed to ``parse_args``. ``None`` uses
+    ``sys.argv[1:]``. This detects whether a flag such as ``--size`` was
+    passed, rather than comparing the parsed value with the default.
+    """
+    tokens = sys.argv[1:] if argv is None else list(argv)
+    prefix = option + "="
+    return any(token == option or token.startswith(prefix) for token in tokens)
 
 
 def set_seed(seed):
@@ -410,6 +475,111 @@ def update_early_stopping(val_loss, best_val_loss, epochs_without_improvement, p
     return best_val_loss, epochs_without_improvement, should_stop
 
 
+def resolve_pretrained(pretrained, pretrained_passed, resume):
+    """Return the encoder-initialization flag for this run.
+
+    When ``--resume`` is unset, the default stays true. When ``--resume``
+    is set, ImageNet-1K weights are not applied. An explicit
+    ``--pretrained`` stops with an error. ``--no-pretrained`` may be
+    combined with ``--resume`` and does not change the loaded weights.
+    """
+    if resume is not None:
+        if pretrained_passed and pretrained:
+            raise SystemExit(
+                "--resume already supplies the weights and --pretrained "
+                "cannot be combined with it"
+            )
+        return False
+    return pretrained
+
+
+def load_resume_checkpoint(path, device):
+    """Load a ``train.py`` checkpoint named by ``--resume``.
+
+    A missing path, or a file that is not a dict with ``model_state_dict``,
+    stops with an error that names ``--resume`` and the path.
+    """
+    checkpoint_path = Path(path)
+    if not checkpoint_path.is_file():
+        raise SystemExit(f"--resume checkpoint not found: {checkpoint_path}")
+    try:
+        checkpoint = load_checkpoint(checkpoint_path, device)
+    except SystemExit as exc:
+        raise SystemExit(
+            f"--resume {checkpoint_path} is not a checkpoint written by train.py"
+        ) from exc
+    except Exception as exc:
+        raise SystemExit(
+            f"--resume {checkpoint_path} is not a checkpoint written by train.py"
+        ) from exc
+    return checkpoint
+
+
+def checkpoint_backbone(checkpoint):
+    """Return the backbone recorded in ``checkpoint``.
+
+    A checkpoint that does not record a backbone is treated as
+    ``resnet18``, the same fallback ``evaluate.py`` and ``predict.py`` use.
+    """
+    if "backbone" not in checkpoint:
+        return DEFAULT_BACKBONE
+    return checkpoint["backbone"]
+
+
+def require_resume_backbone(checkpoint, model_name):
+    """Stop when the resume checkpoint backbone differs from ``--model``."""
+    recorded = checkpoint_backbone(checkpoint)
+    if recorded != model_name:
+        raise SystemExit(
+            f"--resume checkpoint backbone is {recorded}, not --model {model_name}"
+        )
+    return recorded
+
+
+def require_resume_n_class(checkpoint, n_class):
+    """Stop when the resume checkpoint ``n_class`` differs from the masks."""
+    if "n_class" not in checkpoint:
+        return n_class
+    recorded = int(checkpoint["n_class"])
+    if recorded != n_class:
+        raise SystemExit(
+            f"--resume checkpoint n_class is {recorded}, not training mask "
+            f"channel count {n_class}"
+        )
+    return recorded
+
+
+def resolve_resume_size(checkpoint, size, size_passed):
+    """Return the square size for a resumed run.
+
+    If the checkpoint records ``image_size`` and ``--size`` was passed and
+    differs, stop and name both sizes. If ``--size`` was not passed, use
+    the stored ``image_size`` when present. If it records none, keep
+    ``size``.
+    """
+    if "image_size" not in checkpoint:
+        return size
+    stored = int(checkpoint["image_size"])
+    if size_passed and size != stored:
+        raise SystemExit(
+            f"--resume checkpoint image_size is {stored}, not --size {size}"
+        )
+    if not size_passed:
+        return stored
+    return size
+
+
+def load_resume_weights(model, checkpoint, path):
+    """Load ``model_state_dict`` from a resume checkpoint into ``model``."""
+    try:
+        model.load_state_dict(checkpoint["model_state_dict"])
+    except Exception as exc:
+        raise SystemExit(
+            f"--resume {path} could not load model_state_dict: {exc}"
+        ) from exc
+    return model
+
+
 def checkpoint_kwargs(args, n_class, size, epochs_trained):
     """Keyword arguments shared by the ``--output`` and ``--save-best`` files."""
     return {
@@ -459,7 +629,13 @@ def main(argv=None):
         raise SystemExit("--epochs must be at least 1")
     if args.batch_size < 1:
         raise SystemExit("--batch-size must be at least 1")
-    size = check_size(args.size)
+    args.pretrained = resolve_pretrained(
+        args.pretrained, args.pretrained_passed, args.resume
+    )
+    if args.resume is None:
+        size = check_size(args.size)
+    else:
+        size = args.size
     require_dir(args.images, "Image")
     require_dir(args.masks, "Mask")
     save_best = require_save_best(
@@ -470,6 +646,14 @@ def main(argv=None):
     )
     val_images, val_masks = require_validation_dirs(args.val_images, args.val_masks)
     device = resolve_device(args.device)
+    resume_checkpoint = None
+    if args.resume is not None:
+        resume_checkpoint = load_resume_checkpoint(args.resume, device)
+        require_resume_backbone(resume_checkpoint, args.model)
+        size = resolve_resume_size(
+            resume_checkpoint, args.size, args.size_passed
+        )
+        size = check_size(size)
     set_seed(args.seed)
     aug_generator = None
     if args.augment:
@@ -515,9 +699,16 @@ def main(argv=None):
         )
 
     n_class = int(dataset[0]["mask"].shape[0])
-    model = ResNetUNet(
-        n_class, pretrained=args.pretrained, backbone=args.model
-    ).to(device)
+    if resume_checkpoint is not None:
+        require_resume_n_class(resume_checkpoint, n_class)
+        model = ResNetUNet(
+            n_class, pretrained=False, backbone=args.model
+        ).to(device)
+        load_resume_weights(model, resume_checkpoint, args.resume)
+    else:
+        model = ResNetUNet(
+            n_class, pretrained=args.pretrained, backbone=args.model
+        ).to(device)
     criterion = nn.BCEWithLogitsLoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
 
@@ -529,6 +720,8 @@ def main(argv=None):
         f"batch_size: {args.batch_size}  model: {args.model}  "
         f"pretrained_encoder: {args.pretrained}"
     )
+    if args.resume is not None:
+        print(f"resume: {args.resume}")
     if args.augment:
         print(
             "augment: flips, 90-degree rotations, and color jitter "
