@@ -72,7 +72,7 @@ python train.py --epochs 1 --size 128 --no-pretrained --val-images dataset/image
 
 `--resume` is optional. Default is unset. Omit the flag and the command keeps the current model initialization, printed lines, checkpoints, `--csv` columns, and epoch count. If `PATH` is missing, or the file is not a checkpoint written by `train.py` (a dict with `model_state_dict`), the command stops with an error that names `--resume` and the path.
 
-When `--resume` is set, the command loads `model_state_dict` from that checkpoint into the model before the first epoch. The checkpoint format written by `train.py` stores model weights. It does not store optimizer state. Adam therefore starts with a fresh optimizer state. A resumed run does not continue the previous optimizer trajectory. The loaded weights already include whatever encoder initialization the earlier run used. The command does not download or apply ImageNet-1K encoder weights. If `--pretrained` is also passed, the command stops with an error that says `--resume` already supplies the weights and `--pretrained` cannot be combined with it. `--no-pretrained` may be passed with `--resume`; it does not change the loaded weights.
+When `--resume` is set, the command loads `model_state_dict` from that checkpoint into the model before the first epoch. Without `--resume-optimizer`, Adam starts with a fresh optimizer state. A resumed run without `--resume-optimizer` does not continue the previous optimizer trajectory. The loaded weights already include whatever encoder initialization the earlier run used. The command does not download or apply ImageNet-1K encoder weights. If `--pretrained` is also passed, the command stops with an error that says `--resume` already supplies the weights and `--pretrained` cannot be combined with it. `--no-pretrained` may be passed with `--resume`; it does not change the loaded weights.
 
 If the checkpoint records a `backbone`, and that backbone differs from `--model`, the command stops with an error that names both backbones. If the checkpoint does not record a backbone, it is treated as `resnet18`, the same fallback `evaluate.py` and `predict.py` use. If the checkpoint records `n_class`, and it differs from the channel count of the training masks, the command stops with an error that names both counts. If the checkpoint records `image_size`, and `--size` was passed and differs from that stored size, the command stops with an error that names both sizes. If `--size` was not passed, the command uses the stored `image_size` when the checkpoint records one. If it records none, the current `--size` default is kept. `--epochs` is the number of epochs this run trains. The command does not add the checkpoint's `epochs_trained` to it, and it does not skip epochs already stored there.
 
@@ -80,6 +80,24 @@ After training, `--output` receives the weights from the last epoch that ran in 
 
 ```
 python train.py --epochs 1 --size 128 --no-pretrained --resume checkpoints/sample_resnet18_unet.pt --output checkpoints/sample_resnet18_unet_resumed.pt
+```
+
+`--save-optimizer` is optional. Default is unset. Omit the flag and `--output` and `--save-best` are written exactly as today, with no optimizer state. When `--save-optimizer` is set, `--output` and, if `--save-best` is set, the best-validation checkpoint also store `optimizer_state_dict` from Adam at the moment that file is written. `--save-best` still requires both validation directories and still keeps its current rules. When `--save-optimizer` is set, the command prints one line naming that optimizer state was saved. When the flag is unset, that line is not printed.
+
+```
+python train.py --epochs 1 --size 128 --no-pretrained --save-optimizer
+```
+
+`--resume-optimizer` is optional. Default is unset. It is valid only together with `--resume`. If `--resume-optimizer` is passed without `--resume`, the command stops with an error that names both flags. When `--resume` is set and `--resume-optimizer` is unset, the command keeps the current resume behavior: it loads model weights, and Adam starts with a fresh optimizer state. A checkpoint that contains `optimizer_state_dict` can still be resumed with `--resume` alone.
+
+When both `--resume` and `--resume-optimizer` are set, the command loads `model_state_dict` as `--resume` already does, then loads `optimizer_state_dict` into Adam before the first epoch. If that checkpoint has no `optimizer_state_dict`, the command stops with an error that names `--resume-optimizer` and the path. The existing `--resume` checks stay: missing path, not a `train.py` checkpoint, explicit `--pretrained`, backbone mismatch, `n_class` mismatch, and `--size` mismatch. `--epochs` is still the number of epochs this run trains. When `--resume-optimizer` succeeds, the command prints one line naming that optimizer state was restored. When the flag is unset, that line is not printed. `evaluate.py`, `predict.py`, and the demo still load a checkpoint written with `--save-optimizer`.
+
+```
+python train.py --epochs 1 --size 128 --no-pretrained --save-optimizer --output checkpoints/sample_resnet18_unet_with_optimizer.pt
+```
+
+```
+python train.py --epochs 1 --size 128 --no-pretrained --resume checkpoints/sample_resnet18_unet_with_optimizer.pt --resume-optimizer --output checkpoints/sample_resnet18_unet_resumed.pt
 ```
 
 ## 3. Evaluate

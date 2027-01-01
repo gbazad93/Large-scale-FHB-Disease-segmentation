@@ -41,12 +41,23 @@ When both validation directories are set, the file also includes
 
 ``--resume PATH`` is optional and defaults to unset. It loads
 ``model_state_dict`` from a checkpoint written by ``train.py`` before the
-first epoch. That checkpoint stores model weights. It does not store
-optimizer state, so Adam starts with a fresh optimizer state. When
-``--resume`` is set, ImageNet-1K encoder weights are not downloaded or
-applied. ``--pretrained`` cannot be combined with ``--resume``.
-``--no-pretrained`` may be passed with ``--resume`` and does not change
-the loaded weights. ``--epochs`` is the number of epochs this run trains.
+first epoch. Without ``--resume-optimizer``, Adam starts with a fresh
+optimizer state. When ``--resume`` is set, ImageNet-1K encoder weights
+are not downloaded or applied. ``--pretrained`` cannot be combined with
+``--resume``. ``--no-pretrained`` may be passed with ``--resume`` and
+does not change the loaded weights. ``--epochs`` is the number of epochs
+this run trains.
+
+``--save-optimizer`` is optional and defaults to unset. When it is set,
+``--output`` and, if ``--save-best`` is set, the best-validation
+checkpoint also store ``optimizer_state_dict`` from Adam at the moment
+that file is written. When it is unset, those files keep the current
+checkpoint format and do not store optimizer state.
+
+``--resume-optimizer`` is optional and defaults to unset. It is valid
+only together with ``--resume``. When both are set, the command loads
+``model_state_dict`` as ``--resume`` already does, then loads
+``optimizer_state_dict`` into Adam before the first epoch.
 
 Run from the repository root:
 
@@ -58,6 +69,7 @@ Run from the repository root:
     python train.py --epochs 1 --size 128 --no-pretrained --val-images dataset/images --val-masks dataset/annotations --save-best checkpoints/best.pt
     python train.py --epochs 1 --size 128 --no-pretrained --val-images dataset/images --val-masks dataset/annotations --early-stopping-patience 1
     python train.py --epochs 1 --size 128 --no-pretrained --resume checkpoints/sample_resnet18_unet.pt --output checkpoints/sample_resnet18_unet_resumed.pt
+    python train.py --epochs 1 --size 128 --no-pretrained --save-optimizer
 """
 
 import argparse
@@ -241,13 +253,35 @@ def parse_args(argv=None):
         help=(
             "Optional path to a checkpoint written by train.py. Default is "
             "unset. Loads model_state_dict from PATH before the first epoch. "
-            "The checkpoint stores model weights. It does not store optimizer "
-            "state, so Adam starts with a fresh optimizer state. When this "
-            "flag is set, ImageNet-1K encoder weights are not downloaded or "
-            "applied. --pretrained cannot be combined with --resume. "
-            "--no-pretrained may be passed with --resume and does not change "
-            "the loaded weights. --epochs is the number of epochs this run "
-            "trains."
+            "Without --resume-optimizer, Adam starts with a fresh optimizer "
+            "state. When this flag is set, ImageNet-1K encoder weights are "
+            "not downloaded or applied. --pretrained cannot be combined with "
+            "--resume. --no-pretrained may be passed with --resume and does "
+            "not change the loaded weights. --epochs is the number of epochs "
+            "this run trains."
+        ),
+    )
+    parser.add_argument(
+        "--save-optimizer",
+        action="store_true",
+        help=(
+            "Also store Adam optimizer_state_dict in --output and, when "
+            "--save-best is set, in that best-validation checkpoint. Default "
+            "is unset. When unset, those files keep the current checkpoint "
+            "format and do not store optimizer state. When set, each file "
+            "stores optimizer_state_dict from Adam at the moment that file "
+            "is written."
+        ),
+    )
+    parser.add_argument(
+        "--resume-optimizer",
+        action="store_true",
+        help=(
+            "Restore Adam optimizer_state_dict from the --resume checkpoint "
+            "before the first epoch. Default is unset. Valid only together "
+            "with --resume. Without this flag, --resume keeps a fresh Adam "
+            "optimizer state. If the checkpoint has no optimizer_state_dict, "
+            "the command stops."
         ),
     )
     parser.add_argument(
@@ -580,9 +614,40 @@ def load_resume_weights(model, checkpoint, path):
     return model
 
 
-def checkpoint_kwargs(args, n_class, size, epochs_trained):
-    """Keyword arguments shared by the ``--output`` and ``--save-best`` files."""
-    return {
+def require_resume_optimizer(resume_optimizer, resume):
+    """Stop when ``--resume-optimizer`` is passed without ``--resume``."""
+    if resume_optimizer and resume is None:
+        raise SystemExit("--resume-optimizer requires --resume")
+    return resume_optimizer
+
+
+def load_resume_optimizer(optimizer, checkpoint, path):
+    """Load ``optimizer_state_dict`` from a resume checkpoint into Adam.
+
+    A checkpoint with no ``optimizer_state_dict`` stops with an error that
+    names ``--resume-optimizer`` and the path.
+    """
+    if "optimizer_state_dict" not in checkpoint:
+        raise SystemExit(
+            f"--resume-optimizer {path} has no optimizer_state_dict"
+        )
+    try:
+        optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+    except Exception as exc:
+        raise SystemExit(
+            f"--resume-optimizer {path} could not load optimizer_state_dict: {exc}"
+        ) from exc
+    return optimizer
+
+
+def checkpoint_kwargs(args, n_class, size, epochs_trained, optimizer=None):
+    """Keyword arguments shared by the ``--output`` and ``--save-best`` files.
+
+    When ``--save-optimizer`` is unset, the returned keys match the current
+    checkpoint format. When it is set, ``optimizer_state_dict`` is taken
+    from Adam at the moment this function is called.
+    """
+    payload = {
         "n_class": n_class,
         "image_size": size,
         "epochs_trained": epochs_trained,
@@ -592,6 +657,9 @@ def checkpoint_kwargs(args, n_class, size, epochs_trained):
         "backbone": args.model,
         "mask_suffix": args.mask_suffix,
     }
+    if args.save_optimizer:
+        payload["optimizer_state_dict"] = optimizer.state_dict()
+    return payload
 
 
 def mean_objective(model, loader, criterion, device, n_class):
@@ -632,6 +700,7 @@ def main(argv=None):
     args.pretrained = resolve_pretrained(
         args.pretrained, args.pretrained_passed, args.resume
     )
+    require_resume_optimizer(args.resume_optimizer, args.resume)
     if args.resume is None:
         size = check_size(args.size)
     else:
@@ -711,6 +780,8 @@ def main(argv=None):
         ).to(device)
     criterion = nn.BCEWithLogitsLoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
+    if args.resume_optimizer:
+        load_resume_optimizer(optimizer, resume_checkpoint, args.resume)
 
     print(f"training files: {len(dataset)}")
     if val_dataset is not None:
@@ -722,6 +793,8 @@ def main(argv=None):
     )
     if args.resume is not None:
         print(f"resume: {args.resume}")
+    if args.resume_optimizer:
+        print("restored optimizer state")
     if args.augment:
         print(
             "augment: flips, 90-degree rotations, and color jitter "
@@ -821,7 +894,9 @@ def main(argv=None):
                     best_destination = save_checkpoint(
                         save_best,
                         model,
-                        **checkpoint_kwargs(args, n_class, size, epoch),
+                        **checkpoint_kwargs(
+                            args, n_class, size, epoch, optimizer
+                        ),
                     )
             if early_stopping_patience is not None:
                 (
@@ -846,7 +921,7 @@ def main(argv=None):
     destination = save_checkpoint(
         args.output,
         model,
-        **checkpoint_kwargs(args, n_class, size, last_epoch),
+        **checkpoint_kwargs(args, n_class, size, last_epoch, optimizer),
     )
     print(f"wrote {destination}")
     if save_best is not None:
@@ -854,6 +929,8 @@ def main(argv=None):
             f"saved best validation checkpoint from epoch {best_epoch} "
             f"to {best_destination}"
         )
+    if args.save_optimizer:
+        print("saved optimizer state")
     if args.csv is not None:
         write_train_csv(args.csv, epoch_rows, csv_fieldnames)
     return 0
