@@ -62,6 +62,13 @@ weights next to ``--output``. ``E`` is the epoch number within this run,
 starting at 1. It is not a cumulative count across ``--resume``.
 ``--output`` is still written after the last epoch that ran.
 
+``--save-seed`` is optional and defaults to unset. When it is set,
+``--output`` and any ``--save-best`` or ``--save-every`` checkpoint
+written by this run also store ``seed`` equal to the integer ``--seed``
+this run used. When it is unset, those files do not contain a ``seed``
+key. ``--save-seed`` does not change how ``--seed`` seeds the run.
+``--resume`` does not restore a seed from a checkpoint.
+
 ``--resume-optimizer`` is optional and defaults to unset. It is valid
 only together with ``--resume``. When both are set, the command loads
 ``model_state_dict`` as ``--resume`` already does, then loads
@@ -79,6 +86,7 @@ Run from the repository root:
     python train.py --epochs 1 --size 128 --no-pretrained --resume checkpoints/sample_resnet18_unet.pt --output checkpoints/sample_resnet18_unet_resumed.pt
     python train.py --epochs 1 --size 128 --no-pretrained --save-optimizer
     python train.py --epochs 2 --size 128 --no-pretrained --save-every 1 --output checkpoints/sample_resnet18_unet.pt
+    python train.py --epochs 1 --size 128 --no-pretrained --save-seed
 """
 
 import argparse
@@ -181,6 +189,20 @@ def parse_args(argv=None):
     )
     parser.add_argument("--num-workers", type=int, default=0)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--save-seed",
+        action="store_true",
+        help=(
+            "Also store the integer --seed this run used in --output and "
+            "in any --save-best or --save-every checkpoint written by this "
+            "run. Default is unset. When unset, those files keep the "
+            "current checkpoint format and do not contain a seed key. "
+            "When set, each file stores seed equal to --seed, and the "
+            "command prints one line seed: <N>. --save-seed does not "
+            "change how --seed seeds the run. --resume does not restore "
+            "a seed from a checkpoint."
+        ),
+    )
     parser.add_argument(
         "--augment",
         action="store_true",
@@ -738,7 +760,9 @@ def checkpoint_kwargs(args, n_class, size, epochs_trained, optimizer=None):
 
     When ``--save-optimizer`` is unset, the returned keys match the current
     checkpoint format. When it is set, ``optimizer_state_dict`` is taken
-    from Adam at the moment this function is called.
+    from Adam at the moment this function is called. When ``--save-seed``
+    is set, ``seed`` is the integer ``--seed`` this run used. When
+    ``--save-seed`` is unset, the payload does not contain a ``seed`` key.
     """
     payload = {
         "n_class": n_class,
@@ -752,6 +776,8 @@ def checkpoint_kwargs(args, n_class, size, epochs_trained, optimizer=None):
     }
     if args.save_optimizer:
         payload["optimizer_state_dict"] = optimizer.state_dict()
+    if args.save_seed:
+        payload["seed"] = int(args.seed)
     return payload
 
 
@@ -887,6 +913,8 @@ def main(argv=None):
         f"batch_size: {args.batch_size}  model: {args.model}  "
         f"pretrained_encoder: {args.pretrained}"
     )
+    if args.save_seed:
+        print(f"seed: {args.seed}")
     if args.resume is not None:
         print(f"resume: {args.resume}")
     if args.resume_optimizer:
