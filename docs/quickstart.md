@@ -100,6 +100,14 @@ python train.py --epochs 1 --size 128 --no-pretrained --save-optimizer --output 
 python train.py --epochs 1 --size 128 --no-pretrained --resume checkpoints/sample_resnet18_unet_with_optimizer.pt --resume-optimizer --output checkpoints/sample_resnet18_unet_resumed.pt
 ```
 
+`--save-every` is optional. Default is unset. Omit the flag and the command keeps the current printed lines, checkpoints, `--csv` columns, and files. `N` must be an integer greater than or equal to 1. A smaller or non-integer value stops with an error that names the flag.
+
+When `--save-every N` is set, after each epoch of this run whose 1-based epoch number is divisible by `N`, the command writes that epoch's weights next to `--output`. If `--output` is `DIR/STEM.SUFFIX`, the file for epoch `E` is `DIR/STEM_epochE.SUFFIX`. If `--output` has no suffix, the file is `DIR/STEM_epochE`. `E` is the epoch number within this run, starting at 1. It is not a cumulative count across `--resume`. The periodic file uses the same checkpoint format as `--output` at that moment, including `epochs_trained` set to that epoch. If `--save-optimizer` is also set, the periodic file also stores `optimizer_state_dict` from Adam at the moment that file is written. If `--save-optimizer` is unset, the periodic file does not store optimizer state. `--output` is still written after the last epoch that ran, in the same format as today. `--save-best` keeps its current rules. The `_epochE` name cannot resolve to `--output`. If a periodic path would resolve to the same path as `--save-best`, the command stops before training with an error that names the colliding paths. Older periodic files are not deleted. The command prints one line for each periodic checkpoint, naming the epoch and the path. That line is not printed when the flag is unset. `--resume`, `--resume-optimizer`, `--early-stopping-patience`, `--augment`, and `--csv` keep their current rules. If early stopping ends the run on an epoch that is not divisible by `N`, the command does not write an extra periodic file for that last epoch; `--output` still receives the last epoch that ran. `evaluate.py`, `predict.py`, and the demo load a periodic file the same way they load `--output`.
+
+```
+python train.py --epochs 2 --size 128 --no-pretrained --save-every 1 --output checkpoints/sample_resnet18_unet.pt
+```
+
 ## 3. Evaluate
 
 ```

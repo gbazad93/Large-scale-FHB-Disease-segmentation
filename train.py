@@ -51,8 +51,16 @@ this run trains.
 ``--save-optimizer`` is optional and defaults to unset. When it is set,
 ``--output`` and, if ``--save-best`` is set, the best-validation
 checkpoint also store ``optimizer_state_dict`` from Adam at the moment
-that file is written. When it is unset, those files keep the current
-checkpoint format and do not store optimizer state.
+that file is written. Periodic checkpoints from ``--save-every`` use the
+same rule. When it is unset, those files keep the current checkpoint
+format and do not store optimizer state.
+
+``--save-every N`` is optional and defaults to unset. ``N`` is an integer
+greater than or equal to 1. After each epoch of this run whose 1-based
+epoch number is divisible by ``N``, the command writes that epoch's
+weights next to ``--output``. ``E`` is the epoch number within this run,
+starting at 1. It is not a cumulative count across ``--resume``.
+``--output`` is still written after the last epoch that ran.
 
 ``--resume-optimizer`` is optional and defaults to unset. It is valid
 only together with ``--resume``. When both are set, the command loads
@@ -70,6 +78,7 @@ Run from the repository root:
     python train.py --epochs 1 --size 128 --no-pretrained --val-images dataset/images --val-masks dataset/annotations --early-stopping-patience 1
     python train.py --epochs 1 --size 128 --no-pretrained --resume checkpoints/sample_resnet18_unet.pt --output checkpoints/sample_resnet18_unet_resumed.pt
     python train.py --epochs 1 --size 128 --no-pretrained --save-optimizer
+    python train.py --epochs 2 --size 128 --no-pretrained --save-every 1 --output checkpoints/sample_resnet18_unet.pt
 """
 
 import argparse
@@ -205,6 +214,29 @@ def parse_args(argv=None):
         ),
     )
     parser.add_argument(
+        "--save-every",
+        default=None,
+        type=parse_save_every,
+        metavar="N",
+        help=(
+            "Optional interval for periodic checkpoints. Default is unset. "
+            "N must be an integer greater than or equal to 1. After each "
+            "epoch of this run whose 1-based epoch number is divisible by N, "
+            "the command writes that epoch's weights next to --output. If "
+            "--output is DIR/STEM.SUFFIX, epoch E is DIR/STEM_epochE.SUFFIX. "
+            "If --output has no suffix, the file is DIR/STEM_epochE. E is "
+            "the epoch number within this run, starting at 1, not a "
+            "cumulative count across --resume. The periodic file uses the "
+            "same checkpoint format as --output at that moment, including "
+            "epochs_trained for that epoch. If --save-optimizer is set, the "
+            "periodic file also stores optimizer_state_dict. --output is "
+            "still written after the last epoch that ran. --save-best keeps "
+            "its current rules. If a periodic path would resolve to the same "
+            "path as --output or --save-best, the command stops before "
+            "training."
+        ),
+    )
+    parser.add_argument(
         "--early-stopping-patience",
         default=None,
         type=parse_early_stopping_patience,
@@ -266,11 +298,12 @@ def parse_args(argv=None):
         action="store_true",
         help=(
             "Also store Adam optimizer_state_dict in --output and, when "
-            "--save-best is set, in that best-validation checkpoint. Default "
-            "is unset. When unset, those files keep the current checkpoint "
-            "format and do not store optimizer state. When set, each file "
-            "stores optimizer_state_dict from Adam at the moment that file "
-            "is written."
+            "--save-best is set, in that best-validation checkpoint. When "
+            "--save-every is set, periodic checkpoints follow the same "
+            "rule. Default is unset. When unset, those files keep the "
+            "current checkpoint format and do not store optimizer state. "
+            "When set, each file stores optimizer_state_dict from Adam at "
+            "the moment that file is written."
         ),
     )
     parser.add_argument(
@@ -459,6 +492,66 @@ def is_strictly_lower_val_loss(val_loss, best_val_loss):
     return best_val_loss is None or val_loss < best_val_loss
 
 
+def parse_save_every(value):
+    """Parse ``--save-every``. The value must be an integer."""
+    try:
+        return int(value)
+    except (TypeError, ValueError) as exc:
+        raise argparse.ArgumentTypeError(
+            "--save-every must be an integer greater than or equal to 1"
+        ) from exc
+
+
+def periodic_checkpoint_path(output, epoch):
+    """Return the periodic checkpoint path for ``epoch`` next to ``output``.
+
+    If ``output`` is ``DIR/STEM.SUFFIX``, the path is
+    ``DIR/STEM_epochE.SUFFIX``. If ``output`` has no suffix, the path is
+    ``DIR/STEM_epochE``. ``epoch`` is the 1-based epoch number within this
+    run.
+    """
+    destination = Path(output)
+    suffix = destination.suffix
+    if suffix:
+        name = f"{destination.stem}_epoch{epoch}{suffix}"
+    else:
+        name = f"{destination.name}_epoch{epoch}"
+    return destination.with_name(name)
+
+
+def require_save_every(save_every, output, save_best, epochs):
+    """Return ``save_every`` unchanged, or ``None`` when the flag is unset.
+
+    ``N`` must be an integer greater than or equal to 1. A periodic path
+    that would resolve to ``--output`` or ``--save-best`` stops before
+    training. The ``_epochE`` name cannot equal ``--output`` itself; the
+    ``--save-best`` path can still collide when it uses that name.
+    """
+    if save_every is None:
+        return None
+    if save_every < 1:
+        raise SystemExit(
+            "--save-every must be an integer greater than or equal to 1"
+        )
+    output_path = Path(output).resolve()
+    best_path = Path(save_best).resolve() if save_best is not None else None
+    for epoch in range(1, epochs + 1):
+        if epoch % save_every != 0:
+            continue
+        periodic = periodic_checkpoint_path(output, epoch).resolve()
+        if periodic == output_path:
+            raise SystemExit(
+                f"--save-every path {periodic} collides with --output "
+                f"{output_path}"
+            )
+        if best_path is not None and periodic == best_path:
+            raise SystemExit(
+                f"--save-every path {periodic} collides with --save-best "
+                f"{best_path}"
+            )
+    return save_every
+
+
 def parse_early_stopping_patience(value):
     """Parse ``--early-stopping-patience``. The value must be an integer."""
     try:
@@ -641,7 +734,7 @@ def load_resume_optimizer(optimizer, checkpoint, path):
 
 
 def checkpoint_kwargs(args, n_class, size, epochs_trained, optimizer=None):
-    """Keyword arguments shared by the ``--output`` and ``--save-best`` files.
+    """Keyword arguments shared by checkpoint files written by this command.
 
     When ``--save-optimizer`` is unset, the returned keys match the current
     checkpoint format. When it is set, ``optimizer_state_dict`` is taken
@@ -709,6 +802,9 @@ def main(argv=None):
     require_dir(args.masks, "Mask")
     save_best = require_save_best(
         args.save_best, args.output, args.val_images, args.val_masks
+    )
+    save_every = require_save_every(
+        args.save_every, args.output, save_best, args.epochs
     )
     early_stopping_patience = require_early_stopping_patience(
         args.early_stopping_patience, args.val_images, args.val_masks
@@ -910,6 +1006,17 @@ def main(argv=None):
                     early_stopping_patience,
                 )
         epoch_rows.append(row)
+        if save_every is not None and epoch % save_every == 0:
+            periodic_destination = save_checkpoint(
+                periodic_checkpoint_path(args.output, epoch),
+                model,
+                **checkpoint_kwargs(
+                    args, n_class, size, epoch, optimizer
+                ),
+            )
+            print(
+                f"saved epoch {epoch} checkpoint to {periodic_destination}"
+            )
         if stopped_early:
             break
 
