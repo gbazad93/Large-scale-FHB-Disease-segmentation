@@ -108,6 +108,14 @@ When `--save-every N` is set, after each epoch of this run whose 1-based epoch n
 python train.py --epochs 2 --size 128 --no-pretrained --save-every 1 --output checkpoints/sample_resnet18_unet.pt
 ```
 
+`--save-seed` is optional. Default is unset. Omit the flag and the command keeps the current printed lines, checkpoints, `--csv` columns, and files. `--seed` still seeds Python `random`, NumPy, and PyTorch, including the data-loader generators. The default `--seed` stays 0. `--save-seed` does not change how `--seed` seeds the run, and it does not add a new seed default.
+
+When `--save-seed` is set, `--output` and any `--save-best` or `--save-every` checkpoint written by this run also store `"seed"` equal to the integer `--seed` this run used. When the flag is unset, those checkpoints do not contain a `seed` key. When `--save-seed` is set, the command prints one line `seed: <N>` naming that integer. That line is not printed when the flag is unset. `--resume` does not restore a seed from the checkpoint, and storing the seed does not change the seed of a resumed run. `--resume`, `--resume-optimizer`, `--save-optimizer`, `--save-every`, `--save-best`, `--early-stopping-patience`, `--augment`, and `--csv` keep their current rules. `evaluate.py`, `predict.py`, and the demo still load a checkpoint written with `--save-seed`.
+
+```
+python train.py --epochs 1 --size 128 --no-pretrained --save-seed
+```
+
 ## 3. Evaluate
 
 ```
